@@ -38,3 +38,4 @@ class TrailFlowApp extends StatelessWidget {
     );
   }
 }
+

@@ -22,3 +22,4 @@ class ApiConstants {
   static const String reports = '/reports';
   static const String syncBatch = '/sync/batch';
 }
+

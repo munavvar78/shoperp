@@ -31,3 +31,4 @@ class CurrencyFormatter {
     return '${quantity.toStringAsFixed(3).replaceAll(RegExp(r"([.]*0)(?!.*\d)"), "")} $unitSymbol';
   }
 }
+

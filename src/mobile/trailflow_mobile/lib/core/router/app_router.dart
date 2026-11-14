@@ -55,3 +55,4 @@ final GoRouter appRouter = GoRouter(
     ),
   ],
 );
+

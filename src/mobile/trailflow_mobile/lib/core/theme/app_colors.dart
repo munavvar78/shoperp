@@ -31,3 +31,4 @@ class AppColors {
   static const Color textPrimaryDark = Color(0xFFEEEEEE);
   static const Color textSecondaryDark = Color(0xFF9E9E9E);
 }
+

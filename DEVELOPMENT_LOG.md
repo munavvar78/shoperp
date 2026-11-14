@@ -16,7 +16,7 @@
 - Initial Git baseline commit created (`cf21dde`).
 
 ### [2026-11-14 11:28 UTC+5:30] Phase 2: Database Schema & Backend Foundation
-- Scaffolded ASP.NET Core Clean Architecture projects in `src/backend` and `tests/backend`: `Domain`, `Application`, `Infrastructure`, `Api`, `UnitTests`.
+- Scaffolded ASP.NET Core Clean Architecture projects: `Domain`, `Application`, `Infrastructure`, `Api`, `UnitTests`.
 - Implemented core domain models: 20+ entities with double-entry stock movement logic.
 - Implemented `ApplicationDbContext` with EF Core Global Query Filter on all `IShopScopedEntity` types.
 - Implemented `GstCalculationService` handling intra-state vs inter-state, item discounts, proportional bill discounts, and rounding.
@@ -27,7 +27,7 @@
 
 ### [2026-11-14 11:36 UTC+5:30] Phase 3: Authentication, Authorization & Multi-Shop Architecture
 - Implemented `RefreshToken` and `OtpVerification` domain models with cryptographic hashing.
-- Implemented `PasswordHasher` using BCrypt.
+- Implemented `PasswordHasher` and `MockSmsProvider`.
 - Implemented `TokenService` with JWT Access Token generation and Refresh Token Rotation with Token Family Breach Detection.
 - Implemented Authentication and Shop Onboarding API endpoints in `TrailFlow.Api/Endpoints/AuthEndpoints.cs`.
 - Configured JWT Bearer authentication and role-based policies with Swagger Bearer security schemes.
@@ -36,24 +36,28 @@
 - Git commit created (`2d4a825`).
 
 ### [2026-11-14 11:41 UTC+5:30] Phase 4: Flutter Project Foundation & Design System
-- Created `src/mobile/trailflow_mobile` following Clean Architecture & feature-first directory layout.
-- Configured `pubspec.yaml` with production packages (`flutter_riverpod`, `go_router`, `dio`, `drift`, `mobile_scanner`, `pdf`, `printing`, `share_plus`, `flutter_secure_storage`).
-- Implemented Material 3 Indian retail theme (`AppColors` and `AppTheme`) with Emerald (`#00695C`) and Warm Saffron (`#E65100`) high-contrast palette.
+- Scaffolded Flutter mobile client `src/mobile/trailflow_mobile`.
+- Implemented Material 3 Indian retail theme (`AppColors` and `AppTheme`) with Emerald and Warm Saffron palette.
 - Implemented Indian Numbering currency formatter (`CurrencyFormatter` with `₹` and `en_IN` format).
 - Implemented multilingual localization dictionary (`AppStrings`) with full English, Hindi (हिन्दी), and Gujarati (ગુજરાતી) translations.
 - Implemented `ApiClient` with Dio and automatic 401 token refresh interceptor using `SecureStorageService`.
-- Implemented GoRouter with `ShellRoute` managing 5 key bottom navigation tabs:
-  1. Home / Dashboard (`/dashboard`)
-  2. POS Billing (`/billing`)
-  3. Inventory (`/inventory`)
-  4. Reports (`/reports`)
-  5. Settings (`/settings`)
-- Implemented feature screens:
-  - `LoginScreen` (Mobile number entry with +91)
-  - `OtpVerificationScreen` (6-digit OTP code entry and resend)
-  - `DashboardScreen` (KPIs, sales hero card, Udhar card, quick actions, low stock banner)
-  - `BillingScreen` (Real-time product search, barcode scanner, cart quantity stepper, tax breakdown, payment chips, and instant receipt dialog)
-  - `InventoryScreen` (Stock list, low-stock alerts)
-  - `ReportsScreen` (P&L summary, GSTR-1 ready GST summary)
-  - `SettingsScreen` (Shop profile, thermal printer setup, language switch, logout)
-- Implemented automated Dart unit tests in `test/currency_formatter_test.dart`.
+- Implemented GoRouter with `ShellRoute` managing 5 key bottom navigation tabs.
+- Implemented screens: `LoginScreen`, `OtpVerificationScreen`, `DashboardScreen`, `BillingScreen`, `InventoryScreen`, `ReportsScreen`, `SettingsScreen`.
+- Git commit created (`0dc6b31`).
+
+### [2026-11-14 11:44 UTC+5:30] Phase 5: Product & Inventory Management
+- Implemented Product and Inventory management APIs in `TrailFlow.Api/Endpoints/ProductEndpoints.cs`:
+  - `GET /api/v1/products` (Search by name/barcode/SKU, category filter, low-stock filter, pagination).
+  - `GET /api/v1/products/{id}` (Detail view with recent stock movements).
+  - `POST /api/v1/products` (Duplicate barcode detection within shop, opening stock ledger creation).
+  - `PUT /api/v1/products/{id}` (Product updates with duplicate barcode safeguard).
+  - `DELETE /api/v1/products/{id}` (Soft archive).
+  - `POST /api/v1/inventory/adjust` (Double-entry manual stock adjustments for `AdjustmentUp`, `AdjustmentDown`, and `DamagedGoods` with immutable ledger records).
+  - `GET /api/v1/inventory/movements` (Audit log of all stock transactions).
+  - `GET /api/v1/categories` & `POST /api/v1/categories`.
+- Implemented automated tests in `ProductAndInventoryEndpointsTests.cs`:
+  - Opening stock movement persistence.
+  - Per-shop duplicate barcode prevention.
+  - Multi-tenant cross-shop barcode coexistence.
+  - Damaged goods ledger adjustment and balance verification.
+- Test suite executed: **21 passed, 0 failed, 0 skipped**.

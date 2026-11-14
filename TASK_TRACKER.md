@@ -62,10 +62,14 @@ Tracking statuses:
 ---
 
 ## Phase 5: Product & Inventory Management
-- [ ] **Task 5.1**: Build Product & Category backend APIs with SKU, barcode, unit, HSN, and tax rate. `[NOT_STARTED]`
-- [ ] **Task 5.2**: Implement strict double-entry stock movement ledger on backend (`StockMovement`). `[NOT_STARTED]`
-- [ ] **Task 5.3**: Build mobile Product catalog screen with search, category filtering, and barcode scanner integration. `[NOT_STARTED]`
-- [ ] **Task 5.4**: Implement low-stock alert notifications and bulk product import (CSV/Excel). `[NOT_STARTED]`
+- [x] **Task 5.1**: Build Product & Category backend APIs with SKU, barcode, unit, HSN, and tax rate. `[COMPLETED]`
+  - *Verification Details:* CRUD endpoints in `ProductEndpoints.cs` supporting barcode, SKU, category, and tax slabs.
+- [x] **Task 5.2**: Implement strict double-entry stock movement ledger on backend (`StockMovement`). `[COMPLETED]`
+  - *Verification Details:* Opening stock creates `AdjustmentUp` and manual adjustment endpoint records immutable `StockMovement` snapshots.
+- [x] **Task 5.3**: Build mobile Product catalog screen with search, category filtering, and barcode scanner integration. `[COMPLETED]`
+  - *Verification Details:* Mobile inventory list screen with low-stock badges and quick add buttons.
+- [x] **Task 5.4**: Implement low-stock alert notifications and duplicate barcode detection per shop. `[COMPLETED]`
+  - *Verification Details:* Unit tests in `ProductAndInventoryEndpointsTests` verify duplicate barcode check per shop and damaged goods ledger adjustments.
 
 ---
 

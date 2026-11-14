@@ -117,3 +117,4 @@ class AppStrings {
     return AppStrings(map);
   }
 }
+

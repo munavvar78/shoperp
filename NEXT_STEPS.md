@@ -1,27 +1,26 @@
 # TrailFlow Retail – Next Steps
 
-## Immediate Next Actions (Phase 5 Execution)
+## Immediate Next Actions (Phase 6 Execution)
 
-1. **Implement Product & Category Backend APIs (`TrailFlow.Api/Endpoints/ProductEndpoints.cs`)**:
-   - `GET /api/v1/products` - paginated product list with search by name, SKU, or barcode, category filter, and low-stock filter.
-   - `POST /api/v1/products` - create new product with barcode duplicate check per shop.
-   - `PUT /api/v1/products/{id}` - update product details and prices.
-   - `DELETE /api/v1/products/{id}` - archive product (soft delete).
-   - `GET /api/v1/categories` & `POST /api/v1/categories`.
+1. **Implement Atomic Sale Checkout API (`POST /api/v1/sales/checkout`)**:
+   - Idempotency key lock to prevent double clicks / network retry duplications.
+   - Fetch shop and customer state codes (for intra-state CGST+SGST vs. inter-state IGST).
+   - Calculate line taxes using `IGstCalculationService`.
+   - Atomically decrement product stocks and create outbound `StockMovement` records (MovementType.Sale).
+   - If payment contains Udhar (Credit), record in `CustomerLedger` and update `customer.CurrentBalance`.
+   - Generate unique sequential invoice number (e.g. `INV-001001`).
+   - Commit all operations in an ACID database transaction.
 
-2. **Implement Double-Entry Inventory Adjustment API (`/api/v1/inventory/adjust`)**:
-   - Record manual stock adjustment (AdjustmentUp, AdjustmentDown, DamagedGoods).
-   - Require reason/notes.
-   - Atomically insert record into `stock_movements` and update `products.current_stock`.
-   - Never allow stock modification without an immutable stock movement entry.
+2. **Implement Sales History & Returns APIs**:
+   - `GET /api/v1/sales` (date filters, customer filter, search by invoice #).
+   - `GET /api/v1/sales/{id}` (full bill breakdown).
+   - `POST /api/v1/sales/{id}/return` (full or partial return, marking whether items are physically restocked, generating refund/reversal).
 
-3. **Bulk Product Import (CSV/Excel)**:
-   - CSV parsing endpoint `POST /api/v1/products/import-csv` for rapid Kirana onboarding.
+3. **ESC/POS Thermal Printing & PDF Invoicing Engine**:
+   - 58mm and 80mm ESC/POS byte sequence generation for Bluetooth/Network receipt printers.
+   - Vector PDF generation template.
 
 4. **Automated Unit & Integration Tests**:
-   - Barcode duplication prevention within the same shop.
-   - Cross-shop barcode allowance (Shop B can have the same manufacturer barcode as Shop A).
-   - Concurrency tests on inventory adjustments.
-
-5. **Proceed to Phase 6**:
-   - Full POS Billing Engine, atomic checkout, idempotency locks, ESC/POS thermal printing, and WhatsApp PDF sharing.
+   - Double-tap / idempotency key deduplication test.
+   - Multi-cashier concurrent checkout test.
+   - Partial return with selective restocking.
