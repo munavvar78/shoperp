@@ -1,33 +1,41 @@
 # TrailFlow Retail – Current Progress
 
 ## Current Development Phase
-**Phase 1: Product Architecture, Specifications & Requirements** (Transitioning to Phase 2: Database Schema & Backend Foundation)
+**Phase 2: Database Schema & Backend Foundation** (Transitioning to Phase 3: Authentication, Authorization & Multi-Shop Architecture)
 
 ## Last Completed Task
-- **Task 1.1 - 1.4**: Product Architecture, Complete Development Plan, Task Tracker, and Session Resilience Documentation established.
+- **Task 2.1 - 2.5**: Complete ASP.NET Core Clean Architecture backend scaffolding, Domain entities, EF Core `ApplicationDbContext` with multi-tenant global query filters, double-entry inventory ledger invariants, GST calculation engine, Docker Compose (PostgreSQL 16 + Redis 7), automated tests passing (10/10), and initial migration generated.
 
 ## Current Task Status
 - Phase 1: `COMPLETED`
-- Phase 2: `IN_PROGRESS` (Preparing Clean Architecture solution structure and EF Core entities)
+- Phase 2: `COMPLETED`
+- Phase 3: `IN_PROGRESS` (Preparing User authentication, phone/OTP, JWT rotation, and shop onboarding)
 
 ## Files Created / Modified
-- `ARCHITECTURE.md` (System architecture, ER diagrams, GST calculation rules, sync engine, security)
-- `DEVELOPMENT_PLAN.md` (14-phase development roadmap)
-- `TASK_TRACKER.md` (Granular task tracking with verification criteria)
-- `DEVELOPMENT_LOG.md` (Activity log with timestamps)
-- `CURRENT_PROGRESS.md` (Current exact state)
-- `NEXT_STEPS.md` (Instructions for immediate next actions)
-- `KNOWN_ISSUES.md` (Environment details and mitigations)
-- `.gitignore` (Standard git exclusions)
+- `src/backend/TrailFlow.Domain/` (Common, Enums, Exceptions, Entities)
+- `src/backend/TrailFlow.Application/` (Common interfaces, GST calculation service)
+- `src/backend/TrailFlow.Infrastructure/` (ApplicationDbContext, Configurations, CurrentTenantService, DependencyInjection, Migrations)
+- `src/backend/TrailFlow.Api/` (Program.cs, appsettings.json)
+- `tests/backend/TrailFlow.UnitTests/` (ProductStockInvariantsTests, MultiTenantIsolationTests, GstCalculationServiceTests)
+- `docker-compose.yml` (PostgreSQL 16 + Redis 7)
+- `TrailFlow.sln`
+- `TASK_TRACKER.md`
+- `DEVELOPMENT_LOG.md`
+- `CURRENT_PROGRESS.md`
+- `NEXT_STEPS.md`
 
 ## Database Changes
-- Initial database ER schema designed in `ARCHITECTURE.md`.
-- Physical migration will be generated in Phase 2 via EF Core Code-First.
+- Initial migration `20261114055707_InitialCreate.cs` generated covering all 20+ tables, foreign keys, and indexes for multi-tenant isolation and fast lookup.
 
 ## Tests Completed & Results
-- Verified host tools: `dotnet` (10.0.400), `docker` (28.3.2), `git` (2.52.0).
-- Git repository successfully initialized.
+- Total Tests: 10
+- Passed: 10
+- Failed: 0
+- Skipped: 0
+- Suites:
+  - `ProductStockInvariantsTests` (5 tests) - PASS
+  - `MultiTenantIsolationTests` (2 tests) - PASS
+  - `GstCalculationServiceTests` (3 tests) - PASS
 
 ## Errors & Unresolved Issues
-- None. System is ready to initialize the backend solution.
-
+- None. Backend foundation is solid and verified.

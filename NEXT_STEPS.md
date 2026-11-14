@@ -1,38 +1,29 @@
 # TrailFlow Retail – Next Steps
 
-## Immediate Next Actions (Phase 2 Execution)
+## Immediate Next Actions (Phase 3 Execution)
 
-1. **Initialize ASP.NET Core Clean Architecture Solution (`src/backend`)**:
-   - Create solution file `TrailFlow.sln`.
-   - Create project `src/backend/TrailFlow.Domain` (Class Library, C#).
-   - Create project `src/backend/TrailFlow.Application` (Class Library, C#).
-   - Create project `src/backend/TrailFlow.Infrastructure` (Class Library, C#).
-   - Create project `src/backend/TrailFlow.Api` (Web API, C#).
-   - Create project `tests/backend/TrailFlow.UnitTests` (xUnit test project).
-   - Link project references according to Clean Architecture dependency rules:
-     - `Api` -> `Application`, `Infrastructure`
-     - `Infrastructure` -> `Application`, `Domain`
-     - `Application` -> `Domain`
-     - `UnitTests` -> `Domain`, `Application`, `Infrastructure`
+1. **Implement Authentication Domain & Application Contracts (`Phase 3`)**:
+   - `IAuthService` & `ITokenService`: JWT creation with custom claims (`shop_id`, `role`, `user_id`, `permissions`).
+   - Refresh token rotation mechanism with cryptographic hashing and replay detection.
+   - Pluggable `ISmsProvider` (Mock/Dev and production SMS interfaces) for OTP verification.
+   - Quick-PIN login service for cashier rapid terminal access.
 
-2. **Define Domain Entities & Interfaces (`TrailFlow.Domain`)**:
-   - `Common`: `BaseEntity`, `IShopScopedEntity`, `IAuditableEntity`, `Result<T>`.
-   - `Enums`: `RoleType`, `BusinessType`, `InvoiceType`, `PaymentMode`, `PaymentStatus`, `StockMovementType`, `UnitOfMeasurement`.
-   - `Entities`: `User`, `Shop`, `ShopUser`, `Category`, `Product`, `ProductVariant`, `Unit`, `TaxRate`, `Inventory`, `StockMovement`, `Customer`, `Supplier`, `Sale`, `SaleItem`, `SalePayment`, `CustomerLedger`, `Expense`, `ExpenseCategory`, `SyncTransaction`, `AuditLog`.
+2. **Implement Application Commands & Handlers**:
+   - `SendOtpCommand` & `VerifyOtpCommand`.
+   - `RegisterShopCommand` & `SwitchActiveShopCommand`.
+   - `RefreshTokenCommand` & `LogoutCommand`.
 
-3. **Implement Infrastructure & EF Core DbContext (`TrailFlow.Infrastructure`)**:
-   - Install EF Core, Npgsql.EntityFrameworkCore.PostgreSQL, Microsoft.EntityFrameworkCore.Design.
-   - Configure Entity Configurations with proper decimal precisions, string max lengths, indexes, and unique constraints.
-   - Implement `TenantService` interface and EF Core Global Query Filter on all `IShopScopedEntity` types.
-   - Implement interceptors for automatic `CreatedAtUtc` and `UpdatedAtUtc`.
+3. **Implement ASP.NET Core API Endpoints (`TrailFlow.Api/Controllers/AuthController.cs`)**:
+   - `POST /api/v1/auth/otp/send`
+   - `POST /api/v1/auth/otp/verify`
+   - `POST /api/v1/auth/refresh`
+   - `POST /api/v1/auth/switch-shop`
+   - `POST /api/v1/auth/quick-pin-login`
 
 4. **Add Unit & Integration Tests**:
-   - Test tenant isolation filter: ensure queries strictly filter by `ShopId`.
-   - Test stock movement invariants: verify stock balances match ledger records.
+   - OTP generation, rate limiting, and expiry verification.
+   - Refresh token rotation: verify old token invalidation and family revocation.
+   - Tenant boundary enforcement: verify unauthorized shop access returns 403 Forbidden.
 
-5. **Create Docker Compose for Local Services**:
-   - `docker-compose.yml` with PostgreSQL 16 (port 5432) and Redis 7 (port 6379).
-
-6. **Generate and Apply Initial EF Core Migration**:
-   - Verify schema generation and update `TASK_TRACKER.md` and `CURRENT_PROGRESS.md`.
-
+5. **Proceed to Phase 4**:
+   - Flutter mobile project foundation, Material 3 design system, Riverpod, GoRouter, and English/Hindi/Gujarati localization.

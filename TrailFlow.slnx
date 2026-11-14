@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/backend/">
+    <Project Path="src/backend/TrailFlow.Api/TrailFlow.Api.csproj" />
+    <Project Path="src/backend/TrailFlow.Application/TrailFlow.Application.csproj" />
+    <Project Path="src/backend/TrailFlow.Domain/TrailFlow.Domain.csproj" />
+    <Project Path="src/backend/TrailFlow.Infrastructure/TrailFlow.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/" />
+  <Folder Name="/tests/backend/">
+    <Project Path="tests/backend/TrailFlow.UnitTests/TrailFlow.UnitTests.csproj" />
+  </Folder>
+</Solution>
