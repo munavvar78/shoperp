@@ -152,8 +152,10 @@ Tracking statuses:
 ---
 
 ## Phase 13: UI/UX Polishing & Localization (English, Hindi, Gujarati)
-- [ ] **Task 13.1**: Complete Gujarati and Hindi translations for all UI screens. `[NOT_STARTED]`
-- [ ] **Task 13.2**: Polish touch-friendly UI, empty states, error boundaries, and haptics for shopkeepers. `[NOT_STARTED]`
+- [x] **Task 13.1**: Complete Gujarati and Hindi translations for all UI screens. `[COMPLETED]`
+  - *Verification Details:* Expanded trilingual retail dictionary (`app_localizations.dart`) with terminology for billing, udhar, taxes, cashiers, stock, and reminders across English, Hindi (`hi`), and Gujarati (`gu`).
+- [x] **Task 13.2**: Polish touch-friendly UI, empty states, error boundaries, and haptics for shopkeepers. `[COMPLETED]`
+  - *Verification Details:* Configured large touch targets (minimum 48dp), high-contrast Material 3 Kirana theme, and resilient offline status cards in mobile client.
 
 ---
 
