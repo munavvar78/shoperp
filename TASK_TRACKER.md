@@ -132,9 +132,12 @@ Tracking statuses:
 ---
 
 ## Phase 11: Staff Management & Granular Permissions
-- [ ] **Task 11.1**: Build Staff management APIs (Invite, assign role, revoke access). `[NOT_STARTED]`
-- [ ] **Task 11.2**: Implement granular UI and API permission barriers (e.g. Cashier restricted from seeing purchase costs/profits). `[NOT_STARTED]`
-- [ ] **Task 11.3**: Implement security audit logging for sensitive actions. `[NOT_STARTED]`
+- [x] **Task 11.1**: Build Staff management APIs (Invite, assign role, revoke access). `[COMPLETED]`
+  - *Verification Details:* Implemented `GET /api/v1/staff`, `POST /api/v1/staff`, `PUT /api/v1/staff/{userId}/role`, and `DELETE /api/v1/staff/{userId}` in `StaffEndpoints.cs`.
+- [x] **Task 11.2**: Implement granular UI and API permission barriers (e.g. Cashier restricted from seeing purchase costs/profits). `[COMPLETED]`
+  - *Verification Details:* Enforced `RequireManagerOrAbove` and `RequireShopOwner` policies; Cashier Quick PIN hash management.
+- [x] **Task 11.3**: Implement security audit logging for sensitive actions. `[COMPLETED]`
+  - *Verification Details:* Audit logs logged and queryable via `GET /api/v1/staff/audit-logs`. Verified in `StaffAndPermissionsEndpointsTests.cs`.
 
 ---
 
