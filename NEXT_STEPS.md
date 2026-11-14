@@ -35,3 +35,4 @@
 
 6. **Generate and Apply Initial EF Core Migration**:
    - Verify schema generation and update `TASK_TRACKER.md` and `CURRENT_PROGRESS.md`.
+

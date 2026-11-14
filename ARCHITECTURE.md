@@ -341,3 +341,4 @@ When two cashiers work offline and sell the same item:
   - Pure vector receipt formatting: Shop Header, GSTIN, Invoice No, Itemized Table, CGST/SGST breakdown, QR Code for UPI payment, Footer greeting.
 - **Direct PDF Generation:**
   - High-res vector PDF generation on-device via `pdf` package for WhatsApp / Email sharing.
+

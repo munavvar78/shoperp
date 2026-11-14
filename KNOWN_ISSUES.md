@@ -16,3 +16,4 @@
    - Database transactions must lock product inventory rows using `SELECT FOR UPDATE` or atomic decrement statements (`UPDATE products SET current_stock = current_stock - @qty WHERE id = @id`) to prevent race conditions during high-speed Kirana checkouts.
 3. **Multi-Tenant Leak Prevention:**
    - Never accept `ShopId` blindly from client JSON bodies. Always extract `ShopId` from validated JWT claims and enforce it through EF Core Global Query Filters.
+
