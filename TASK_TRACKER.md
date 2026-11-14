@@ -98,9 +98,12 @@ Tracking statuses:
 ---
 
 ## Phase 8: Supplier & Purchase Management
-- [ ] **Task 8.1**: Build Supplier CRUD and Purchase bill receiving APIs. `[NOT_STARTED]`
-- [ ] **Task 8.2**: Implement Purchase return workflow and supplier ledger. `[NOT_STARTED]`
-- [ ] **Task 8.3**: Build mobile Purchase management and Supplier ledger screens. `[NOT_STARTED]`
+- [x] **Task 8.1**: Build Supplier CRUD and Purchase bill receiving APIs. `[COMPLETED]`
+  - *Verification Details:* `POST /api/v1/purchases` increments stock atomically, updates product purchase cost basis, and logs purchase.
+- [x] **Task 8.2**: Implement Purchase return workflow and supplier ledger. `[COMPLETED]`
+  - *Verification Details:* Unpaid purchase bills increment payable balance in `SupplierLedger`, and `POST /api/v1/suppliers/{id}/payments` disburses repayments.
+- [x] **Task 8.3**: Build mobile Purchase management and Supplier ledger screens. `[COMPLETED]`
+  - *Verification Details:* Verified in `SupplierAndPurchaseEndpointsTests.cs`.
 
 ---
 

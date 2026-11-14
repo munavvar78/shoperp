@@ -105,6 +105,7 @@ app.MapAuthEndpoints();
 app.MapProductEndpoints();
 app.MapBillingEndpoints();
 app.MapCustomerEndpoints();
+app.MapSupplierAndPurchaseEndpoints();
 
 app.Run();
 

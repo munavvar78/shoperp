@@ -46,10 +46,7 @@
 - Git commit created (`0dc6b31`).
 
 ### [2026-11-14 11:44 UTC+5:30] Phase 5: Product & Inventory Management
-- Implemented Product and Inventory management APIs in `TrailFlow.Api/Endpoints/ProductEndpoints.cs`:
-  - `GET /api/v1/products`, `GET /api/v1/products/{id}`, `POST /api/v1/products`, `PUT /api/v1/products/{id}`, `DELETE /api/v1/products/{id}`.
-  - `POST /api/v1/inventory/adjust` (Double-entry manual stock adjustments for `AdjustmentUp`, `AdjustmentDown`, and `DamagedGoods`).
-  - `GET /api/v1/inventory/movements`, `GET /api/v1/categories`, `POST /api/v1/categories`.
+- Implemented Product and Inventory management APIs in `TrailFlow.Api/Endpoints/ProductEndpoints.cs`.
 - Implemented automated tests in `ProductAndInventoryEndpointsTests.cs`.
 - Test suite executed: 21 passed, 0 failed.
 - Git commit created (`a16e07b`).
@@ -62,17 +59,22 @@
 - Git commit created (`ba8b326`).
 
 ### [2026-11-14 11:53 UTC+5:30] Phase 7: Customer & Udhar (Credit Ledger) Management
-- Implemented Customer CRUD and Udhar Ledger APIs in `TrailFlow.Api/Endpoints/CustomerEndpoints.cs`:
-  - `GET /api/v1/customers` (Search, pagination, filter by outstanding balance).
-  - `GET /api/v1/customers/{id}` (Customer details and running balance).
-  - `POST /api/v1/customers` (Customer registration with credit limit and GSTIN).
-  - `PUT /api/v1/customers/{id}` (Update profile and credit limit).
-  - `DELETE /api/v1/customers/{id}` (Archive safeguard: rejects archiving if customer has outstanding balance).
-  - `GET /api/v1/customers/{id}/ledger` (Paginated append-only ledger entries).
-  - `POST /api/v1/customers/{id}/payments` (Records cash/UPI repayments and updates running balance).
-  - `GET /api/v1/customers/{id}/whatsapp-reminder` (Generates formatted reminder text with direct WhatsApp link).
-- Added automated tests in `CustomerAndUdharEndpointsTests.cs`:
-  - Customer persistence with credit limit.
-  - Udhar repayment ledger balance tracking.
-  - WhatsApp reminder text formatting.
-- Test suite executed: **29 passed, 0 failed, 0 skipped**.
+- Implemented Customer CRUD and Udhar Ledger APIs in `TrailFlow.Api/Endpoints/CustomerEndpoints.cs`.
+- Added automated tests in `CustomerAndUdharEndpointsTests.cs`.
+- Test suite executed: 29 passed, 0 failed.
+- Git commit created (`a3232f5`).
+
+### [2026-11-14 11:57 UTC+5:30] Phase 8: Supplier & Purchase Management
+- Implemented Supplier & Purchase procurement APIs in `TrailFlow.Api/Endpoints/SupplierAndPurchaseEndpoints.cs`:
+  - `GET /api/v1/suppliers` (Search, pagination, filter by outstanding payable balance).
+  - `GET /api/v1/suppliers/{id}` (Details and recent ledger entries).
+  - `POST /api/v1/suppliers` (Create supplier with GSTIN and address).
+  - `POST /api/v1/purchases` (Receive supplier purchase bill, atomically increment product stock, update purchase cost basis for accurate P&L, insert `Purchase` stock movement, and record unpaid balance in `SupplierLedger`).
+  - `GET /api/v1/purchases` (Paginated list of purchase bills).
+  - `POST /api/v1/suppliers/{id}/payments` (Disburse payments to supplier via Cash/UPI/Bank and reduce payable balance).
+  - `GET /api/v1/suppliers/{id}/ledger` (Paginated append-only statement of supplier payable transactions).
+- Implemented automated test suite in `SupplierAndPurchaseEndpointsTests.cs`:
+  - Inbound purchase stock increment & purchase cost update.
+  - Credit purchase supplier ledger payable balance tracking.
+  - Supplier repayment disbursement and running balance snapshot.
+- Test suite executed: **32 passed, 0 failed, 0 skipped**.

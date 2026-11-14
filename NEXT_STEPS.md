@@ -1,29 +1,26 @@
 # TrailFlow Retail – Next Steps
 
-## Immediate Next Actions (Phase 8 Execution)
+## Immediate Next Actions (Phase 9 Execution)
 
-1. **Implement Supplier & Purchase Management APIs (`TrailFlow.Api/Endpoints/SupplierAndPurchaseEndpoints.cs`)**:
-   - `GET /api/v1/suppliers` & `POST /api/v1/suppliers` (Directory, contact, GSTIN, running payable balance).
-   - `GET /api/v1/suppliers/{id}` (Details and recent transactions).
-   - `POST /api/v1/purchases`:
-     - Records incoming supplier bill.
-     - Atomically increases product inventory (`AddStock`).
-     - Inserts inbound `StockMovement` of type `Purchase`.
-     - Updates product `PurchasePrice` (preserving accurate costs for COGS and gross profit calculations).
-     - If unpaid balance remains, increments `supplier.CurrentBalance` and records credit entry in `SupplierLedger`.
-   - `GET /api/v1/purchases` & `GET /api/v1/purchases/{id}`.
-   - `POST /api/v1/suppliers/{id}/payments`:
-     - Records payment disbursement to supplier (Cash, UPI, Bank Transfer).
-     - Decrements `supplier.CurrentBalance` and records debit entry in `SupplierLedger`.
-   - `POST /api/v1/purchases/{id}/return`:
-     - Generates Debit Note.
-     - Deducts stock from inventory with `PurchaseReturn` movement type.
-     - Reduces supplier payable balance.
+1. **Implement Expenses & Financial Reports APIs (`TrailFlow.Api/Endpoints/ExpenseAndReportEndpoints.cs`)**:
+   - `GET /api/v1/expenses/categories` & `POST /api/v1/expenses/categories` (Rent, Electricity, Salary, Transport, Maintenance, Packaging, Miscellaneous).
+   - `GET /api/v1/expenses` & `POST /api/v1/expenses` (Date, amount, payment mode, description, optional receipt URL).
+   - `GET /api/v1/reports/profit-and-loss`:
+     - Revenue calculation: `GrossSales - TotalDiscounts - TotalReturns = NetRevenue`.
+     - Cost of Goods Sold (COGS): `Sum(saleItem.Quantity * saleItem.PurchaseCostPerUnit)`.
+     - Gross Profit: `NetRevenue - COGS`.
+     - Operating Expenses: `Sum(expenses.Amount)`.
+     - Estimated Net Operating Profit: `GrossProfit - OperatingExpenses`.
+     - Profit Margin Percentage: `(GrossProfit / NetRevenue) * 100`.
+   - `GET /api/v1/reports/gst-summary`:
+     - Taxable turnover, CGST collected, SGST collected, IGST collected, breakdown by tax rate slab (0%, 5%, 12%, 18%, 28%) for easy Indian GSTR-1 and GSTR-3B monthly filing.
+   - `GET /api/v1/reports/inventory-valuation`:
+     - Total current stock quantity, total inventory purchase value, and potential sales value.
 
 2. **Automated Unit & Integration Tests**:
-   - Stock increment upon purchase receiving.
-   - Purchase price updating.
-   - Supplier ledger balance tracking.
+   - P&L calculation accuracy and accounting assumptions.
+   - Distinction between total sales turnover and net operating profit.
+   - Expense categorization and date filtering.
 
-3. **Proceed to Phase 9**:
-   - Expenses & Financial Reports (P&L, COGS, Tax Reports).
+3. **Proceed to Phase 10**:
+   - Offline-First Functionality and Synchronization Engine (Local SQLite/Drift, Durable Outbox Sync Queue, `/api/v1/sync/batch`, and conflict resolution).
