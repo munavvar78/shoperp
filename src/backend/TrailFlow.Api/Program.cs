@@ -1,8 +1,11 @@
 using System.Text;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using TrailFlow.Api.Endpoints;
+using TrailFlow.Api.Middleware;
 using TrailFlow.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -42,6 +45,23 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("RequireManagerOrAbove", policy => policy.RequireRole("Owner", "Manager"));
     options.AddPolicy("RequireBillingAccess", policy => policy.RequireRole("Owner", "Manager", "Cashier"));
     options.AddPolicy("RequireInventoryAccess", policy => policy.RequireRole("Owner", "Manager", "InventoryManager"));
+});
+
+// Add Rate Limiting
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+    {
+        var partitionKey = httpContext.Connection.RemoteIpAddress?.ToString() ?? "global";
+        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 100, // 100 requests per minute per IP
+            Window = TimeSpan.FromMinutes(1),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 20
+        });
+    });
 });
 
 builder.Services.AddEndpointsApiExplorer();
@@ -88,6 +108,12 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+// Security Headers Middleware
+app.UseMiddleware<SecurityHeadersMiddleware>();
+
+// Rate Limiter Middleware
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();

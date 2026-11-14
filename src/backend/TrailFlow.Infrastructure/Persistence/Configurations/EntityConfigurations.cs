@@ -161,3 +161,87 @@ public class SaleItemConfiguration : IEntityTypeConfiguration<SaleItem>
     }
 }
 
+public class CustomerConfiguration : IEntityTypeConfiguration<Customer>
+{
+    public void Configure(EntityTypeBuilder<Customer> builder)
+    {
+        builder.HasKey(c => c.Id);
+        builder.Property(c => c.Name).HasMaxLength(150).IsRequired();
+        builder.Property(c => c.PhoneNumber).HasMaxLength(15).IsRequired();
+        builder.Property(c => c.Gstin).HasMaxLength(15);
+        builder.Property(c => c.CurrentBalance).HasPrecision(18, 2);
+        builder.Property(c => c.CreditLimit).HasPrecision(18, 2);
+
+        builder.HasIndex(c => new { c.ShopId, c.PhoneNumber });
+        builder.HasIndex(c => new { c.ShopId, c.Name });
+    }
+}
+
+public class CustomerLedgerConfiguration : IEntityTypeConfiguration<CustomerLedger>
+{
+    public void Configure(EntityTypeBuilder<CustomerLedger> builder)
+    {
+        builder.HasKey(cl => cl.Id);
+        builder.Property(cl => cl.DebitAmount).HasPrecision(18, 2);
+        builder.Property(cl => cl.CreditAmount).HasPrecision(18, 2);
+        builder.Property(cl => cl.BalanceAfterTransaction).HasPrecision(18, 2);
+        builder.Property(cl => cl.Description).HasMaxLength(255);
+
+        builder.HasIndex(cl => new { cl.ShopId, cl.CustomerId, cl.CreatedAtUtc });
+    }
+}
+
+public class SupplierConfiguration : IEntityTypeConfiguration<Supplier>
+{
+    public void Configure(EntityTypeBuilder<Supplier> builder)
+    {
+        builder.HasKey(s => s.Id);
+        builder.Property(s => s.Name).HasMaxLength(150).IsRequired();
+        builder.Property(s => s.PhoneNumber).HasMaxLength(15).IsRequired();
+        builder.Property(s => s.Gstin).HasMaxLength(15);
+        builder.Property(s => s.CurrentBalance).HasPrecision(18, 2);
+
+        builder.HasIndex(s => new { s.ShopId, s.PhoneNumber });
+        builder.HasIndex(s => new { s.ShopId, s.Name });
+    }
+}
+
+public class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
+{
+    public void Configure(EntityTypeBuilder<Expense> builder)
+    {
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Title).HasMaxLength(150).IsRequired();
+        builder.Property(e => e.Amount).HasPrecision(18, 2);
+        builder.Property(e => e.Description).HasMaxLength(500);
+
+        builder.HasIndex(e => new { e.ShopId, e.ExpenseDate });
+    }
+}
+
+public class SyncTransactionConfiguration : IEntityTypeConfiguration<SyncTransaction>
+{
+    public void Configure(EntityTypeBuilder<SyncTransaction> builder)
+    {
+        builder.HasKey(st => st.Id);
+        builder.Property(st => st.DeviceId).HasMaxLength(100).IsRequired();
+        builder.Property(st => st.EntityType).HasMaxLength(50).IsRequired();
+        builder.Property(st => st.Action).HasMaxLength(50).IsRequired();
+
+        builder.HasIndex(st => new { st.ShopId, st.DeviceId, st.ClientEntityId });
+    }
+}
+
+public class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
+{
+    public void Configure(EntityTypeBuilder<AuditLog> builder)
+    {
+        builder.HasKey(al => al.Id);
+        builder.Property(al => al.Action).HasMaxLength(100).IsRequired();
+        builder.Property(al => al.EntityName).HasMaxLength(100).IsRequired();
+
+        builder.HasIndex(al => new { al.ShopId, al.CreatedAtUtc });
+    }
+}
+
+
