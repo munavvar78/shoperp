@@ -1,31 +1,21 @@
 # TrailFlow Retail – Next Steps
 
-## Immediate Next Actions (Phase 10 Execution)
+## Immediate Next Actions (Phase 11 Execution)
 
-1. **Implement Backend Synchronization Endpoint (`POST /api/v1/sync/batch`)**:
-   - Accepts durable outbox transaction batch from mobile devices.
-   - Idempotent processing: Uses `ClientEntityId` and `SyncTransaction` tracking. If transaction was already applied, returns existing server status.
-   - Handles transactions sequentially:
-     - `Sale`: Verifies product availability, creates invoice, updates stock.
-     - `Customer`: Syncs new/updated offline customers.
-     - `StockAdjustment`: Records offline adjustments.
-   - Detects multi-cashier stock exhaustion conflict:
-     - If two cashiers work offline and sell the last item, checks shop setting `AllowNegativeStock`.
-     - If allowed, applies sale, dips stock negative, and raises `OUT_OF_SYNC_RECONCILIATION_REQUIRED` warning.
-     - If disallowed, returns `CONFLICT_STOCK_EXHAUSTED` requiring manager review without silently overwriting.
-   - Returns list of applied transaction IDs, server timestamps, and server entity version maps.
+1. **Implement Staff Management & Permission Endpoints (`TrailFlow.Api/Endpoints/StaffEndpoints.cs`)**:
+   - `GET /api/v1/staff`: List active and invited staff members with assigned roles (Owner, Manager, Cashier, InventoryManager).
+   - `POST /api/v1/staff`: Invite/add staff member by mobile number, full name, and role.
+   - `PUT /api/v1/staff/{userId}/role`: Update role. Restricted by authorization policy to `RequireShopOwner`.
+   - `DELETE /api/v1/staff/{userId}`: Revoke staff access to shop. Prevent Owner from revoking their own ownership.
+   - `POST /api/v1/staff/{userId}/quick-pin`: Configure/reset quick PIN for cashier fast terminal unlock.
 
-2. **Implement Pull Sync Endpoint (`GET /api/v1/sync/pull`)**:
-   - Accepts `sinceVersion` or `sinceUtc`.
-   - Returns delta updates for Products, Categories, TaxRates, and Customers updated since the client's last sync checkpoint.
+2. **Implement Audit Logging Endpoint (`GET /api/v1/staff/audit-logs`)**:
+   - Query audit log trail (price changes, manual stock overrides, sale cancellations) filtered by date and staff member.
 
-3. **Implement Mobile Local SQLite / Drift Sync Outbox Structure (`src/mobile/trailflow_mobile/lib/core/local_db/`)**:
-   - Outbox table definition with `clientEntityId`, `entityType`, `action`, `payloadJson`, `status`, `retryCount`, `createdAt`.
-   - Durable sync worker logic with exponential backoff on reconnect.
+3. **Automated Unit & Integration Tests**:
+   - Owner can assign roles; Cashier is blocked from assigning roles (403 Forbidden).
+   - Owner cannot revoke their own access.
+   - Quick PIN setup and verification.
 
-4. **Automated Unit & Integration Tests**:
-   - Idempotent batch retry: Resubmitting identical batch returns successful applied status without duplicating transactions.
-   - Multi-device offline conflict scenario: Two devices sell items offline concurrently.
-
-5. **Proceed to Phase 11**:
-   - Staff Management & Granular Permissions (Owner, Manager, Cashier, Inventory Manager) and audit logs.
+4. **Proceed to Phase 12**:
+   - Security Hardening, Audit & Performance Optimization (Input validation, rate limiting, and database index verification).

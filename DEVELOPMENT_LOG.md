@@ -71,14 +71,19 @@
 - Git commit created (`7fdee4f`).
 
 ### [2026-11-14 12:00 UTC+5:30] Phase 9: Expenses & Financial Reports (P&L, COGS, Tax Reports)
-- Implemented Operating Expense and Reporting APIs in `TrailFlow.Api/Endpoints/ExpenseAndReportEndpoints.cs`:
-  - `GET /api/v1/expenses/categories` & `POST /api/v1/expenses/categories` (Rent, Electricity, Salary, Transport, Maintenance, Packaging, Miscellaneous).
-  - `GET /api/v1/expenses` & `POST /api/v1/expenses` (Date, amount, payment method, description, receipt).
-  - `GET /api/v1/reports/profit-and-loss` (Computes Gross Sales, Discounts, Returns, Net Sales Revenue, actual Cost of Goods Sold from transaction purchase costs, Gross Profit, Operating Expenses, and Estimated Net Operating Profit with documented accounting assumptions).
-  - `GET /api/v1/reports/gst-summary` (Taxable turnover, CGST, SGST, IGST collected, and breakdown by tax slab 0%, 5%, 12%, 18%, 28% for GSTR-1 and GSTR-3B preparation).
-  - `GET /api/v1/reports/inventory-valuation` (Active product count, total units, purchase cost valuation, and potential retail valuation).
-- Implemented automated test suite in `ExpensesAndReportsEndpointsTests.cs`:
-  - Accurate P&L formula verification (`NetRevenue - COGS = GrossProfit`, `GrossProfit - Expenses = NetOperatingProfit`).
-  - Multi-slab GST summary aggregation.
-  - Inventory stock valuation and retail margin calculations.
-- Test suite executed: **35 passed, 0 failed, 0 skipped**.
+- Implemented Operating Expense and Reporting APIs in `TrailFlow.Api/Endpoints/ExpenseAndReportEndpoints.cs`.
+- Implemented automated test suite in `ExpensesAndReportsEndpointsTests.cs`.
+- Test suite executed: 35 passed, 0 failed.
+- Git commit created (`3f70538`).
+
+### [2026-11-14 12:04 UTC+5:30] Phase 10: Offline-First Functionality & Synchronization Engine
+- Implemented offline sync batch endpoints in `TrailFlow.Api/Endpoints/SyncEndpoints.cs`:
+  - `POST /api/v1/sync/batch`: Processes durable client outbox transactions idempotently using `(ShopId, DeviceId, ClientEntityId)`. Prevents duplicate executions on replay, deducts inventory atomically, and handles multi-cashier stock exhaustion:
+    - If `AllowNegativeStock == true`: sale is applied and out-of-sync reconciliation warnings are returned to the client.
+    - If `AllowNegativeStock == false`: flags transaction as `SyncStatus.Conflict` without silently overwriting.
+  - `GET /api/v1/sync/pull`: Delta update downloader for active catalog items, tax rates, and customers updated since client timestamp.
+- Added automated tests in `OfflineSyncEngineTests.cs`:
+  - Idempotent transaction replay detection.
+  - Multi-cashier conflict flagging when negative stock is disallowed.
+  - Multi-cashier negative stock allowance with reconciliation alerts.
+- Test suite executed: **38 passed, 0 failed, 0 skipped**.
