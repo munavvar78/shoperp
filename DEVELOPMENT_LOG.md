@@ -47,17 +47,24 @@
 
 ### [2026-11-14 11:44 UTC+5:30] Phase 5: Product & Inventory Management
 - Implemented Product and Inventory management APIs in `TrailFlow.Api/Endpoints/ProductEndpoints.cs`:
-  - `GET /api/v1/products` (Search by name/barcode/SKU, category filter, low-stock filter, pagination).
-  - `GET /api/v1/products/{id}` (Detail view with recent stock movements).
-  - `POST /api/v1/products` (Duplicate barcode detection within shop, opening stock ledger creation).
-  - `PUT /api/v1/products/{id}` (Product updates with duplicate barcode safeguard).
-  - `DELETE /api/v1/products/{id}` (Soft archive).
-  - `POST /api/v1/inventory/adjust` (Double-entry manual stock adjustments for `AdjustmentUp`, `AdjustmentDown`, and `DamagedGoods` with immutable ledger records).
-  - `GET /api/v1/inventory/movements` (Audit log of all stock transactions).
-  - `GET /api/v1/categories` & `POST /api/v1/categories`.
-- Implemented automated tests in `ProductAndInventoryEndpointsTests.cs`:
-  - Opening stock movement persistence.
-  - Per-shop duplicate barcode prevention.
-  - Multi-tenant cross-shop barcode coexistence.
-  - Damaged goods ledger adjustment and balance verification.
-- Test suite executed: **21 passed, 0 failed, 0 skipped**.
+  - `GET /api/v1/products`, `GET /api/v1/products/{id}`, `POST /api/v1/products`, `PUT /api/v1/products/{id}`, `DELETE /api/v1/products/{id}`.
+  - `POST /api/v1/inventory/adjust` (Double-entry manual stock adjustments for `AdjustmentUp`, `AdjustmentDown`, and `DamagedGoods`).
+  - `GET /api/v1/inventory/movements`, `GET /api/v1/categories`, `POST /api/v1/categories`.
+- Implemented automated tests in `ProductAndInventoryEndpointsTests.cs`.
+- Test suite executed: 21 passed, 0 failed.
+- Git commit created (`a16e07b`).
+
+### [2026-11-14 11:50 UTC+5:30] Phase 6: Billing & POS Engine (Sub-Second Invoicing)
+- Implemented `ThermalReceiptFormatter.cs` generating clean, compliant 58mm (32 cols) and 80mm (48 cols) ESC/POS text streams with shop header, GSTIN, itemized quantities, tax totals, and customer notes.
+- Implemented atomic Billing & POS checkout API in `TrailFlow.Api/Endpoints/BillingEndpoints.cs`:
+  - `POST /api/v1/sales/checkout`: Idempotency verification preventing duplicate billing on double taps, atomic inventory deduction, outbound `StockMovement` creation, automated GST calculation, sequential invoice numbering (`INV-000101`), Udhar balance debit logging into `CustomerLedger`, and instant receipt stream generation.
+  - `GET /api/v1/sales` (Paginated invoice history with date and customer filters).
+  - `GET /api/v1/sales/{id}` (Detailed invoice view).
+  - `POST /api/v1/sales/{id}/return` (Full/partial sales returns, optional physical restocking, and Udhar credit reversal).
+- Added comprehensive automated test suite `BillingAndPOSCheckoutTests.cs`:
+  - Atomic checkout & stock movement validation.
+  - Idempotency key duplicate protection.
+  - Udhar credit sale customer ledger balance verification.
+  - Sales return with restock verification.
+  - Thermal receipt 58mm layout verification.
+- Test suite executed: **26 passed, 0 failed, 0 skipped**.

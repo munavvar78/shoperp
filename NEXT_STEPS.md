@@ -1,26 +1,20 @@
 # TrailFlow Retail – Next Steps
 
-## Immediate Next Actions (Phase 6 Execution)
+## Immediate Next Actions (Phase 7 Execution)
 
-1. **Implement Atomic Sale Checkout API (`POST /api/v1/sales/checkout`)**:
-   - Idempotency key lock to prevent double clicks / network retry duplications.
-   - Fetch shop and customer state codes (for intra-state CGST+SGST vs. inter-state IGST).
-   - Calculate line taxes using `IGstCalculationService`.
-   - Atomically decrement product stocks and create outbound `StockMovement` records (MovementType.Sale).
-   - If payment contains Udhar (Credit), record in `CustomerLedger` and update `customer.CurrentBalance`.
-   - Generate unique sequential invoice number (e.g. `INV-001001`).
-   - Commit all operations in an ACID database transaction.
+1. **Implement Customer & Udhar (Credit) Backend APIs (`TrailFlow.Api/Endpoints/CustomerEndpoints.cs`)**:
+   - `GET /api/v1/customers`: Paginated customer directory with search by name or mobile, filter by outstanding Udhar.
+   - `GET /api/v1/customers/{id}`: Detailed customer profile, credit limit, current balance, and purchase summary.
+   - `POST /api/v1/customers`: Create customer with name, phone, address, optional GSTIN, and credit limit.
+   - `PUT /api/v1/customers/{id}`: Update customer profile and credit limit.
+   - `GET /api/v1/customers/{id}/ledger`: Append-only statement of credit sales, repayments, running balance, and date range filters.
+   - `POST /api/v1/customers/{id}/payments`: Record repayment (Cash or UPI) against outstanding Udhar, reducing balance and inserting running balance record into `CustomerLedger`.
+   - `GET /api/v1/customers/{id}/whatsapp-reminder`: Generates formatted text message with shop name, outstanding amount, invoice references, and dynamic UPI payment string (`upi://pay?pa=...`) for instant 1-click sharing on WhatsApp.
 
-2. **Implement Sales History & Returns APIs**:
-   - `GET /api/v1/sales` (date filters, customer filter, search by invoice #).
-   - `GET /api/v1/sales/{id}` (full bill breakdown).
-   - `POST /api/v1/sales/{id}/return` (full or partial return, marking whether items are physically restocked, generating refund/reversal).
+2. **Automated Unit & Integration Tests**:
+   - Ledger debit/credit balance integrity.
+   - Credit limit enforcement warnings.
+   - Repayment calculation and running balance snapshot correctness.
 
-3. **ESC/POS Thermal Printing & PDF Invoicing Engine**:
-   - 58mm and 80mm ESC/POS byte sequence generation for Bluetooth/Network receipt printers.
-   - Vector PDF generation template.
-
-4. **Automated Unit & Integration Tests**:
-   - Double-tap / idempotency key deduplication test.
-   - Multi-cashier concurrent checkout test.
-   - Partial return with selective restocking.
+3. **Proceed to Phase 8**:
+   - Supplier & Purchase Management (procurement bills, supplier ledger, and purchase cost preservation).

@@ -22,6 +22,7 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddScoped<ISmsProvider, MockSmsProvider>();
         services.AddScoped<ITokenService, TokenService>();
+        services.AddSingleton<TrailFlow.Application.Services.IGstCalculationService, TrailFlow.Application.Services.GstCalculationService>();
         services.AddHttpContextAccessor();
 
         return services;

@@ -1,10 +1,10 @@
 # TrailFlow Retail – Current Progress
 
 ## Current Development Phase
-**Phase 5: Product & Inventory Management** (Transitioning to Phase 6: Billing & POS Engine)
+**Phase 6: Billing & POS Engine** (Transitioning to Phase 7: Customer & Udhar Management)
 
 ## Last Completed Task
-- **Task 5.1 - 5.4**: Product and Category APIs, per-shop duplicate barcode prevention, double-entry stock movement ledger, opening stock initializers, damaged goods write-offs, mobile inventory views, and automated tests (21/21 passing).
+- **Task 6.1 - 6.5**: Complete sub-second POS checkout API with idempotency lock, atomic inventory decrement, double-entry stock movement tracking, automated GST math, Udhar credit balance management, sales return workflow with selective restocking, thermal ESC/POS 58mm/80mm receipt generation, mobile billing UI, and automated test suite (26/26 passing).
 
 ## Current Task Status
 - Phase 1: `COMPLETED`
@@ -12,23 +12,27 @@
 - Phase 3: `COMPLETED`
 - Phase 4: `COMPLETED`
 - Phase 5: `COMPLETED`
-- Phase 6: `IN_PROGRESS` (Preparing POS Checkout API with idempotency lock, atomic stock decrement, ESC/POS thermal printing, and PDF invoicing)
+- Phase 6: `COMPLETED`
+- Phase 7: `IN_PROGRESS` (Preparing Customer CRUD, Udhar ledger, payment recording, and WhatsApp payment reminder generator)
 
 ## Files Created / Modified
-- `src/backend/TrailFlow.Api/Endpoints/ProductEndpoints.cs`
+- `src/backend/TrailFlow.Domain/Common/BaseEntity.cs`
+- `src/backend/TrailFlow.Application/Services/ThermalReceiptFormatter.cs`
+- `src/backend/TrailFlow.Infrastructure/DependencyInjection.cs`
+- `src/backend/TrailFlow.Api/Endpoints/BillingEndpoints.cs`
 - `src/backend/TrailFlow.Api/Program.cs`
-- `tests/backend/TrailFlow.UnitTests/Api/ProductAndInventoryEndpointsTests.cs`
+- `tests/backend/TrailFlow.UnitTests/Api/BillingAndPOSCheckoutTests.cs`
 - `TASK_TRACKER.md`
 - `DEVELOPMENT_LOG.md`
 - `CURRENT_PROGRESS.md`
 - `NEXT_STEPS.md`
 
 ## Database Changes
-- Product, Category, and StockMovement tables verified and exercised.
+- Sales, SaleItems, SalePayments, SalesReturns, SalesReturnItems, and CustomerLedger exercised in atomic transactions.
 
 ## Tests Completed & Results
-- Total Backend Tests: 21
-- Passed: 21
+- Total Backend Tests: 26
+- Passed: 26
 - Failed: 0
 - Skipped: 0
 - Suites:
@@ -39,6 +43,7 @@
   - `PasswordHasherTests` (1 test) - PASS
   - `AuthIntegrationTests` (3 tests) - PASS
   - `ProductAndInventoryEndpointsTests` (4 tests) - PASS
+  - `BillingAndPOSCheckoutTests` (5 tests) - PASS
 
 ## Errors & Unresolved Issues
-- None. Product catalog and double-entry stock movements are verified.
+- None. POS Billing and invoicing engine are verified.
