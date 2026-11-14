@@ -1,0 +1,34 @@
+## Visual Studio / VS Code / Antigravity IDE
+.vs/
+.vscode/
+*.user
+*.suo
+bin/
+obj/
+*.log
+
+## .NET
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+## Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+.pub-cache/
+.pub/
+
+## Docker / Environment
+.env
+.env.local
+*.pfx
+*.rsa
+
+## OS / Temp
+.DS_Store
+Thumbs.db
+[Tt]emp/
+[Tt]mp/
