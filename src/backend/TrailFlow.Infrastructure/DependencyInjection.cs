@@ -19,6 +19,9 @@ public static class DependencyInjection
 
         services.AddScoped<IApplicationDbContext>(provider => provider.GetRequiredService<ApplicationDbContext>());
         services.AddScoped<ICurrentTenantService, CurrentTenantService>();
+        services.AddSingleton<IPasswordHasher, PasswordHasher>();
+        services.AddScoped<ISmsProvider, MockSmsProvider>();
+        services.AddScoped<ITokenService, TokenService>();
         services.AddHttpContextAccessor();
 
         return services;

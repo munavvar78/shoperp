@@ -20,6 +20,8 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
     }
 
     public DbSet<User> Users => Set<User>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<OtpVerification> OtpVerifications => Set<OtpVerification>();
     public DbSet<Shop> Shops => Set<Shop>();
     public DbSet<ShopUser> ShopUsers => Set<ShopUser>();
     public DbSet<Category> Categories => Set<Category>();

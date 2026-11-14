@@ -27,6 +27,7 @@
     <ProjectReference Include="..\..\..\src\backend\TrailFlow.Domain\TrailFlow.Domain.csproj" />
     <ProjectReference Include="..\..\..\src\backend\TrailFlow.Application\TrailFlow.Application.csproj" />
     <ProjectReference Include="..\..\..\src\backend\TrailFlow.Infrastructure\TrailFlow.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\src\backend\TrailFlow.Api\TrailFlow.Api.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,29 +1,33 @@
 # TrailFlow Retail – Next Steps
 
-## Immediate Next Actions (Phase 3 Execution)
+## Immediate Next Actions (Phase 4 Execution)
 
-1. **Implement Authentication Domain & Application Contracts (`Phase 3`)**:
-   - `IAuthService` & `ITokenService`: JWT creation with custom claims (`shop_id`, `role`, `user_id`, `permissions`).
-   - Refresh token rotation mechanism with cryptographic hashing and replay detection.
-   - Pluggable `ISmsProvider` (Mock/Dev and production SMS interfaces) for OTP verification.
-   - Quick-PIN login service for cashier rapid terminal access.
+1. **Initialize Flutter Mobile Project Foundation (`src/mobile/trailflow_mobile`)**:
+   - Establish Clean Architecture & Feature-First Directory Structure:
+     - `lib/core/` (constants, network, theme, router, local_db, utils)
+     - `lib/features/auth/` (presentation, domain, data)
+     - `lib/features/dashboard/`
+     - `lib/features/billing/` (rapid POS cart, barcode scan, GST calculation)
+     - `lib/features/products/` (catalog, stock alerts)
+     - `lib/features/inventory/` (stock adjustments, ledger)
+     - `lib/features/customers/` (Udhar ledger, WhatsApp reminders)
+     - `lib/features/reports/` (P&L, GST summary)
+     - `lib/features/settings/` (thermal printer, shop profile, language)
+     - `lib/l10n/` (English, Hindi, Gujarati translations)
 
-2. **Implement Application Commands & Handlers**:
-   - `SendOtpCommand` & `VerifyOtpCommand`.
-   - `RegisterShopCommand` & `SwitchActiveShopCommand`.
-   - `RefreshTokenCommand` & `LogoutCommand`.
+2. **Design System & Material 3 Indian Retail Theme**:
+   - Primary palette: Indian deep saffron / emerald green / navy blue for trust and high contrast.
+   - Large touch targets (minimum 48dp) suitable for dusty shop environments and rapid Kirana checkout.
+   - Light and Dark themes supporting accessible contrast.
 
-3. **Implement ASP.NET Core API Endpoints (`TrailFlow.Api/Controllers/AuthController.cs`)**:
-   - `POST /api/v1/auth/otp/send`
-   - `POST /api/v1/auth/otp/verify`
-   - `POST /api/v1/auth/refresh`
-   - `POST /api/v1/auth/switch-shop`
-   - `POST /api/v1/auth/quick-pin-login`
+3. **Riverpod State Management & GoRouter**:
+   - Auth state provider and route redirection (redirect unauthenticated users to `/login`, users without shop to `/shop-setup`, and active cashiers to `/billing` or `/dashboard`).
+   - Bottom navigation shell with 5 key tabs: Home, Billing (prominent FAB/action), Inventory, Reports, More.
 
-4. **Add Unit & Integration Tests**:
-   - OTP generation, rate limiting, and expiry verification.
-   - Refresh token rotation: verify old token invalidation and family revocation.
-   - Tenant boundary enforcement: verify unauthorized shop access returns 403 Forbidden.
+4. **Localization Setup (English, Hindi, Gujarati)**:
+   - Currency formatters for Indian numbering system (₹ 1,23,456.78).
+   - Localized strings for POS, Udhar, stock alerts, and receipt printing.
 
-5. **Proceed to Phase 4**:
-   - Flutter mobile project foundation, Material 3 design system, Riverpod, GoRouter, and English/Hindi/Gujarati localization.
+5. **Dio Network Client**:
+   - JWT interceptor with auto-refresh mechanism using `RefreshToken` endpoint.
+   - Exponential backoff and offline detection.

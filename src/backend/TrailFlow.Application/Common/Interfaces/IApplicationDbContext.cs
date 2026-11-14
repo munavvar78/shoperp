@@ -6,6 +6,8 @@ namespace TrailFlow.Application.Common.Interfaces;
 public interface IApplicationDbContext
 {
     DbSet<User> Users { get; }
+    DbSet<RefreshToken> RefreshTokens { get; }
+    DbSet<OtpVerification> OtpVerifications { get; }
     DbSet<Shop> Shops { get; }
     DbSet<ShopUser> ShopUsers { get; }
     DbSet<Category> Categories { get; }

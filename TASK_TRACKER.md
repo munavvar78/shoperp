@@ -36,23 +36,28 @@ Tracking statuses:
 ---
 
 ## Phase 3: Authentication, Authorization & Multi-Shop Architecture
-- [ ] **Task 3.1**: Implement User entity, password hashing (BCrypt), and Phone + OTP service. `[NOT_STARTED]`
-  - *Verification Details:* OTP generation, verification, and expiration tests pass.
-- [ ] **Task 3.2**: Implement JWT token generator with access token, refresh token rotation, and device/session tracking. `[NOT_STARTED]`
-  - *Verification Details:* Token issuance, refresh rotation, and revocation tests pass.
-- [ ] **Task 3.3**: Implement Shop onboarding and multi-shop membership switching. `[NOT_STARTED]`
-  - *Verification Details:* User can create shop, switch active shop, and obtain scoped claims.
-- [ ] **Task 3.4**: Implement Role-based & Permission-based authorization middleware/handlers. `[NOT_STARTED]`
-  - *Verification Details:* Forbidden requests appropriately return 403.
+- [x] **Task 3.1**: Implement User entity, password hashing (BCrypt), and Phone + OTP service. `[COMPLETED]`
+  - *Verification Details:* `PasswordHasher`, `OtpVerification`, and `MockSmsProvider` verified with unit tests.
+- [x] **Task 3.2**: Implement JWT token generator with access token, refresh token rotation, and device/session tracking. `[COMPLETED]`
+  - *Verification Details:* `TokenServiceTests` verify token generation, rotation, and security breach family invalidation.
+- [x] **Task 3.3**: Implement Shop onboarding and multi-shop membership switching. `[COMPLETED]`
+  - *Verification Details:* `RegisterShop` and `SwitchShop` endpoints create shop and scope JWT claims to active `ShopId`.
+- [x] **Task 3.4**: Implement Role-based & Permission-based authorization middleware/handlers. `[COMPLETED]`
+  - *Verification Details:* Configured JWT Bearer options and authorization policies (`RequireShopOwner`, `RequireBillingAccess`, etc.).
 
 ---
 
 ## Phase 4: Flutter Project Foundation & Design System
 - [ ] **Task 4.1**: Initialize Flutter project structure with Clean Architecture & feature-first folders. `[NOT_STARTED]`
+  - *Verification Details:* Structure in `src/mobile/trailflow_mobile` with clean architecture layers.
 - [ ] **Task 4.2**: Implement Material 3 Indian retail theme (Light & Dark), colors, typography, and responsive layouts. `[NOT_STARTED]`
+  - *Verification Details:* Design tokens, color schemes, and theme definitions.
 - [ ] **Task 4.3**: Set up Riverpod state management and GoRouter navigation with auth guards. `[NOT_STARTED]`
+  - *Verification Details:* Navigation providers and route guards.
 - [ ] **Task 4.4**: Configure localization infrastructure (English, Hindi, Gujarati). `[NOT_STARTED]`
+  - *Verification Details:* Localization delegates, ARB files, and language switcher.
 - [ ] **Task 4.5**: Implement Dio HTTP network client with JWT refresh interceptor and error handlers. `[NOT_STARTED]`
+  - *Verification Details:* Dio client with auto-refresh and auth token interceptors.
 
 ---
 

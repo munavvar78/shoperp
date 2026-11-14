@@ -4,6 +4,30 @@ using TrailFlow.Domain.Entities;
 
 namespace TrailFlow.Infrastructure.Persistence.Configurations;
 
+public class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
+{
+    public void Configure(EntityTypeBuilder<RefreshToken> builder)
+    {
+        builder.HasKey(rt => rt.Id);
+        builder.Property(rt => rt.TokenHash).HasMaxLength(256).IsRequired();
+        builder.Property(rt => rt.DeviceId).HasMaxLength(100).IsRequired();
+        builder.HasIndex(rt => rt.TokenHash).IsUnique();
+        builder.HasIndex(rt => rt.UserId);
+        builder.HasIndex(rt => rt.TokenFamily);
+    }
+}
+
+public class OtpVerificationConfiguration : IEntityTypeConfiguration<OtpVerification>
+{
+    public void Configure(EntityTypeBuilder<OtpVerification> builder)
+    {
+        builder.HasKey(o => o.Id);
+        builder.Property(o => o.PhoneNumber).HasMaxLength(15).IsRequired();
+        builder.Property(o => o.OtpCodeHash).HasMaxLength(256).IsRequired();
+        builder.HasIndex(o => new { o.PhoneNumber, o.ExpiresAtUtc });
+    }
+}
+
 public class ShopConfiguration : IEntityTypeConfiguration<Shop>
 {
     public void Configure(EntityTypeBuilder<Shop> builder)
