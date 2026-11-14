@@ -1,21 +1,15 @@
-# TrailFlow Retail – Next Steps
+# TrailFlow Retail – Next Steps & Operational Readiness
 
-## Immediate Next Actions (Phase 11 Execution)
+## Production Operational Status
+All 14 core phases from the Master Development Plan have been built, integrated, tested, and containerized.
 
-1. **Implement Staff Management & Permission Endpoints (`TrailFlow.Api/Endpoints/StaffEndpoints.cs`)**:
-   - `GET /api/v1/staff`: List active and invited staff members with assigned roles (Owner, Manager, Cashier, InventoryManager).
-   - `POST /api/v1/staff`: Invite/add staff member by mobile number, full name, and role.
-   - `PUT /api/v1/staff/{userId}/role`: Update role. Restricted by authorization policy to `RequireShopOwner`.
-   - `DELETE /api/v1/staff/{userId}`: Revoke staff access to shop. Prevent Owner from revoking their own ownership.
-   - `POST /api/v1/staff/{userId}/quick-pin`: Configure/reset quick PIN for cashier fast terminal unlock.
-
-2. **Implement Audit Logging Endpoint (`GET /api/v1/staff/audit-logs`)**:
-   - Query audit log trail (price changes, manual stock overrides, sale cancellations) filtered by date and staff member.
-
-3. **Automated Unit & Integration Tests**:
-   - Owner can assign roles; Cashier is blocked from assigning roles (403 Forbidden).
-   - Owner cannot revoke their own access.
-   - Quick PIN setup and verification.
-
-4. **Proceed to Phase 12**:
-   - Security Hardening, Audit & Performance Optimization (Input validation, rate limiting, and database index verification).
+## Recommended Next Operational Steps
+1. **Cloud Staging Deployment**:
+   - Deploy `docker-compose.yml` or Kubernetes manifests to an AWS ECS / DigitalOcean Kubernetes cluster.
+   - Configure AWS S3 bucket for product image attachments and invoice PDF archive.
+2. **Payment Gateway Integration**:
+   - Provision production Razorpay / Cashfree API keys for dynamic UPI QR code generation on the billing counter.
+3. **SMS Gateway Production Setup**:
+   - Connect Twilio / MSG91 credentials to replace `MockSmsProvider` with production OTP SMS delivery.
+4. **Hardware Testing**:
+   - Pair physical Bluetooth thermal printers (58mm/80mm) with the mobile application to verify ESC/POS raw print output in local store conditions.

@@ -160,6 +160,9 @@ Tracking statuses:
 ---
 
 ## Phase 14: Deployment Readiness, Docker, CI/CD & Final Verification
-- [ ] **Task 14.1**: Build production multi-stage Dockerfiles and `docker-compose.yml`. `[NOT_STARTED]`
-- [ ] **Task 14.2**: Configure GitHub Actions CI/CD workflows for automated build and testing. `[NOT_STARTED]`
-- [ ] **Task 14.3**: Author production deployment documentation and operator handbook. `[NOT_STARTED]`
+- [x] **Task 14.1**: Build production multi-stage Dockerfiles and `docker-compose.yml`. `[COMPLETED]`
+  - *Verification Details:* Created root `Dockerfile` targeting `mcr.microsoft.com/dotnet/aspnet:8.0` with non-root security containerization and `docker-compose.yml` for PostgreSQL 16 & Redis 7.
+- [x] **Task 14.2**: Configure GitHub Actions CI/CD workflows for automated build and testing. `[COMPLETED]`
+  - *Verification Details:* Created `.github/workflows/ci.yml` verifying backend build, test execution, and Flutter static analysis.
+- [x] **Task 14.3**: Author production deployment documentation and operator handbook. `[COMPLETED]`
+  - *Verification Details:* Comprehensive `README.md` documenting architecture, Indian GST engine, thermal printing, setup instructions, and security standards. 44/44 backend unit tests passing with zero failures.

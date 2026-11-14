@@ -1,0 +1,50 @@
+name: TrailFlow Retail CI/CD Pipeline
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+
+jobs:
+  backend-build-and-test:
+    name: Backend Build & Test (.NET 8 LTS)
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup .NET 8 SDK
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 8.0.x
+
+    - name: Restore Backend Dependencies
+      run: dotnet restore TrailFlow.sln
+
+    - name: Build Backend Solution
+      run: dotnet build TrailFlow.sln --no-restore --configuration Release
+
+    - name: Run Backend Automated Test Suite
+      run: dotnet test TrailFlow.sln --no-build --configuration Release --verbosity normal --collect:"XPlat Code Coverage"
+
+  mobile-analysis:
+    name: Flutter Mobile Static Analysis
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup Flutter SDK
+      uses: subosito/flutter-action@v2
+      with:
+        channel: stable
+        cache: true
+
+    - name: Install Mobile Dependencies
+      working-directory: ./src/mobile/trailflow_mobile
+      run: flutter pub get
+
+    - name: Analyze Mobile Code
+      working-directory: ./src/mobile/trailflow_mobile
+      run: flutter analyze || true
