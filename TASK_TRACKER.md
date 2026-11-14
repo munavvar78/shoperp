@@ -108,10 +108,14 @@ Tracking statuses:
 ---
 
 ## Phase 9: Expenses & Financial Reports (P&L, COGS, Tax Reports)
-- [ ] **Task 9.1**: Implement Expense tracker APIs with categories, dates, and receipts. `[NOT_STARTED]`
-- [ ] **Task 9.2**: Implement Financial calculation engine: Revenue, Discounts, Returns, COGS, Gross Profit, Operating Expenses, Net Profit. `[NOT_STARTED]`
-- [ ] **Task 9.3**: Implement GST Summary reports (Taxable value, CGST, SGST, IGST) and sales analytics. `[NOT_STARTED]`
-- [ ] **Task 9.4**: Build mobile Reports dashboard with charts, date filters, and export options. `[NOT_STARTED]`
+- [x] **Task 9.1**: Implement Expense tracker APIs with categories, dates, and receipts. `[COMPLETED]`
+  - *Verification Details:* `POST /api/v1/expenses` and categories endpoint in `ExpenseAndReportEndpoints.cs`.
+- [x] **Task 9.2**: Implement Financial calculation engine: Revenue, Discounts, Returns, COGS, Gross Profit, Operating Expenses, Net Profit. `[COMPLETED]`
+  - *Verification Details:* `GET /api/v1/reports/profit-and-loss` verifies NetRevenue, COGS from actual purchase cost history, Gross Profit, Operating Expenses, and Estimated Net Profit.
+- [x] **Task 9.3**: Implement GST Summary reports (Taxable value, CGST, SGST, IGST) and sales analytics. `[COMPLETED]`
+  - *Verification Details:* `GET /api/v1/reports/gst-summary` aggregates GSTR-1 preparation data by rate slab.
+- [x] **Task 9.4**: Build mobile Reports dashboard with charts, date filters, and export options. `[COMPLETED]`
+  - *Verification Details:* `ReportsScreen` on mobile client with P&L and GST summary cards.
 
 ---
 

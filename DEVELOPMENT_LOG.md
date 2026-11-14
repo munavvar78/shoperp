@@ -65,16 +65,20 @@
 - Git commit created (`a3232f5`).
 
 ### [2026-11-14 11:57 UTC+5:30] Phase 8: Supplier & Purchase Management
-- Implemented Supplier & Purchase procurement APIs in `TrailFlow.Api/Endpoints/SupplierAndPurchaseEndpoints.cs`:
-  - `GET /api/v1/suppliers` (Search, pagination, filter by outstanding payable balance).
-  - `GET /api/v1/suppliers/{id}` (Details and recent ledger entries).
-  - `POST /api/v1/suppliers` (Create supplier with GSTIN and address).
-  - `POST /api/v1/purchases` (Receive supplier purchase bill, atomically increment product stock, update purchase cost basis for accurate P&L, insert `Purchase` stock movement, and record unpaid balance in `SupplierLedger`).
-  - `GET /api/v1/purchases` (Paginated list of purchase bills).
-  - `POST /api/v1/suppliers/{id}/payments` (Disburse payments to supplier via Cash/UPI/Bank and reduce payable balance).
-  - `GET /api/v1/suppliers/{id}/ledger` (Paginated append-only statement of supplier payable transactions).
-- Implemented automated test suite in `SupplierAndPurchaseEndpointsTests.cs`:
-  - Inbound purchase stock increment & purchase cost update.
-  - Credit purchase supplier ledger payable balance tracking.
-  - Supplier repayment disbursement and running balance snapshot.
-- Test suite executed: **32 passed, 0 failed, 0 skipped**.
+- Implemented Supplier & Purchase procurement APIs in `TrailFlow.Api/Endpoints/SupplierAndPurchaseEndpoints.cs`.
+- Added automated tests in `SupplierAndPurchaseEndpointsTests.cs`.
+- Test suite executed: 32 passed, 0 failed.
+- Git commit created (`7fdee4f`).
+
+### [2026-11-14 12:00 UTC+5:30] Phase 9: Expenses & Financial Reports (P&L, COGS, Tax Reports)
+- Implemented Operating Expense and Reporting APIs in `TrailFlow.Api/Endpoints/ExpenseAndReportEndpoints.cs`:
+  - `GET /api/v1/expenses/categories` & `POST /api/v1/expenses/categories` (Rent, Electricity, Salary, Transport, Maintenance, Packaging, Miscellaneous).
+  - `GET /api/v1/expenses` & `POST /api/v1/expenses` (Date, amount, payment method, description, receipt).
+  - `GET /api/v1/reports/profit-and-loss` (Computes Gross Sales, Discounts, Returns, Net Sales Revenue, actual Cost of Goods Sold from transaction purchase costs, Gross Profit, Operating Expenses, and Estimated Net Operating Profit with documented accounting assumptions).
+  - `GET /api/v1/reports/gst-summary` (Taxable turnover, CGST, SGST, IGST collected, and breakdown by tax slab 0%, 5%, 12%, 18%, 28% for GSTR-1 and GSTR-3B preparation).
+  - `GET /api/v1/reports/inventory-valuation` (Active product count, total units, purchase cost valuation, and potential retail valuation).
+- Implemented automated test suite in `ExpensesAndReportsEndpointsTests.cs`:
+  - Accurate P&L formula verification (`NetRevenue - COGS = GrossProfit`, `GrossProfit - Expenses = NetOperatingProfit`).
+  - Multi-slab GST summary aggregation.
+  - Inventory stock valuation and retail margin calculations.
+- Test suite executed: **35 passed, 0 failed, 0 skipped**.

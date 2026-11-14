@@ -106,6 +106,7 @@ app.MapProductEndpoints();
 app.MapBillingEndpoints();
 app.MapCustomerEndpoints();
 app.MapSupplierAndPurchaseEndpoints();
+app.MapExpenseAndReportEndpoints();
 
 app.Run();
 
