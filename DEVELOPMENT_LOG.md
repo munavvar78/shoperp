@@ -18,7 +18,7 @@
 ### [2026-11-14 11:28 UTC+5:30] Phase 2: Database Schema & Backend Foundation
 - Scaffolded ASP.NET Core Clean Architecture projects in `src/backend` and `tests/backend`: `Domain`, `Application`, `Infrastructure`, `Api`, `UnitTests`.
 - Implemented core domain models: 20+ entities with double-entry stock movement logic.
-- Implemented `ApplicationDbContext` with EF Core Global Query Filter on all `IShopScopedEntity` types (`e.ShopId == _currentTenantService.ShopId`).
+- Implemented `ApplicationDbContext` with EF Core Global Query Filter on all `IShopScopedEntity` types.
 - Implemented `GstCalculationService` handling intra-state vs inter-state, item discounts, proportional bill discounts, and rounding.
 - Configured `docker-compose.yml` with PostgreSQL 16 Alpine and Redis 7 Alpine containers with health checks.
 - Executed unit tests: 10 passed, 0 failed.
@@ -27,19 +27,33 @@
 
 ### [2026-11-14 11:36 UTC+5:30] Phase 3: Authentication, Authorization & Multi-Shop Architecture
 - Implemented `RefreshToken` and `OtpVerification` domain models with cryptographic hashing.
-- Implemented `PasswordHasher` using BCrypt workFactor: 11.
-- Implemented `MockSmsProvider` with secure logging interface.
-- Implemented `TokenService` with JWT Access Token generation and Refresh Token Rotation with Token Family Breach Detection:
-  - When an adversary presents a revoked refresh token, the entire token family is immediately revoked to safeguard the merchant account.
-- Implemented Authentication and Shop Onboarding API endpoints in `TrailFlow.Api/Endpoints/AuthEndpoints.cs`:
-  - `POST /api/v1/auth/otp/send`
-  - `POST /api/v1/auth/otp/verify`
-  - `POST /api/v1/auth/quick-pin-login`
-  - `POST /api/v1/auth/refresh`
-  - `POST /api/v1/auth/shop/register`
-  - `POST /api/v1/auth/shop/switch`
-  - `GET /api/v1/auth/me`
-- Configured JWT Bearer authentication and role-based policies (`RequireShopOwner`, `RequireManagerOrAbove`, `RequireBillingAccess`, `RequireInventoryAccess`) with Swagger Bearer security schemes in `Program.cs`.
+- Implemented `PasswordHasher` using BCrypt.
+- Implemented `TokenService` with JWT Access Token generation and Refresh Token Rotation with Token Family Breach Detection.
+- Implemented Authentication and Shop Onboarding API endpoints in `TrailFlow.Api/Endpoints/AuthEndpoints.cs`.
+- Configured JWT Bearer authentication and role-based policies with Swagger Bearer security schemes.
 - Generated EF Core Migration `20261114060527_AddAuthAndTokenEntities.cs`.
-- Auth integration and security tests implemented in `AuthEndpointsTests.cs` and `TokenServiceTests.cs`.
-- Automated test run: **17 passed, 0 failed, 0 skipped**.
+- Executed unit and integration tests: 17 passed, 0 failed.
+- Git commit created (`2d4a825`).
+
+### [2026-11-14 11:41 UTC+5:30] Phase 4: Flutter Project Foundation & Design System
+- Created `src/mobile/trailflow_mobile` following Clean Architecture & feature-first directory layout.
+- Configured `pubspec.yaml` with production packages (`flutter_riverpod`, `go_router`, `dio`, `drift`, `mobile_scanner`, `pdf`, `printing`, `share_plus`, `flutter_secure_storage`).
+- Implemented Material 3 Indian retail theme (`AppColors` and `AppTheme`) with Emerald (`#00695C`) and Warm Saffron (`#E65100`) high-contrast palette.
+- Implemented Indian Numbering currency formatter (`CurrencyFormatter` with `₹` and `en_IN` format).
+- Implemented multilingual localization dictionary (`AppStrings`) with full English, Hindi (हिन्दी), and Gujarati (ગુજરાતી) translations.
+- Implemented `ApiClient` with Dio and automatic 401 token refresh interceptor using `SecureStorageService`.
+- Implemented GoRouter with `ShellRoute` managing 5 key bottom navigation tabs:
+  1. Home / Dashboard (`/dashboard`)
+  2. POS Billing (`/billing`)
+  3. Inventory (`/inventory`)
+  4. Reports (`/reports`)
+  5. Settings (`/settings`)
+- Implemented feature screens:
+  - `LoginScreen` (Mobile number entry with +91)
+  - `OtpVerificationScreen` (6-digit OTP code entry and resend)
+  - `DashboardScreen` (KPIs, sales hero card, Udhar card, quick actions, low stock banner)
+  - `BillingScreen` (Real-time product search, barcode scanner, cart quantity stepper, tax breakdown, payment chips, and instant receipt dialog)
+  - `InventoryScreen` (Stock list, low-stock alerts)
+  - `ReportsScreen` (P&L summary, GSTR-1 ready GST summary)
+  - `SettingsScreen` (Shop profile, thermal printer setup, language switch, logout)
+- Implemented automated Dart unit tests in `test/currency_formatter_test.dart`.

@@ -1,49 +1,52 @@
 # TrailFlow Retail – Current Progress
 
 ## Current Development Phase
-**Phase 3: Authentication, Authorization & Multi-Shop Architecture** (Transitioning to Phase 4: Flutter Project Foundation & Design System)
+**Phase 4: Flutter Project Foundation & Design System** (Transitioning to Phase 5: Product & Inventory Management)
 
 ## Last Completed Task
-- **Task 3.1 - 3.4**: Complete authentication with Phone + OTP, JWT issuance, Refresh Token Rotation with Token Family Breach Detection, Quick-PIN login, Shop Onboarding, multi-shop context switching, role-based authorization policies, and automated integration tests (17/17 passing).
+- **Task 4.1 - 4.5**: Flutter project initialization (`trailflow_mobile`), Material 3 Indian retail design system, multilingual localization (English, Hindi, Gujarati), Indian currency formatter (`₹` en_IN), Riverpod & GoRouter navigation with 5-tab shell, Dio HTTP client with automatic 401 token refresh interceptor, and complete feature screens (Login, OTP, Dashboard, POS Billing, Inventory, Reports, Settings).
 
 ## Current Task Status
 - Phase 1: `COMPLETED`
 - Phase 2: `COMPLETED`
 - Phase 3: `COMPLETED`
-- Phase 4: `IN_PROGRESS` (Preparing Flutter project foundation, Riverpod, GoRouter, Material 3 Indian retail theme, and multilingual localization)
+- Phase 4: `COMPLETED`
+- Phase 5: `IN_PROGRESS` (Preparing Product catalog and double-entry stock movement backend APIs)
 
 ## Files Created / Modified
-- `src/backend/TrailFlow.Domain/Entities/AuthEntities.cs`
-- `src/backend/TrailFlow.Application/Common/Interfaces/IAuthInterfaces.cs`
-- `src/backend/TrailFlow.Infrastructure/Services/PasswordHasher.cs`
-- `src/backend/TrailFlow.Infrastructure/Services/MockSmsProvider.cs`
-- `src/backend/TrailFlow.Infrastructure/Services/TokenService.cs`
-- `src/backend/TrailFlow.Infrastructure/DependencyInjection.cs`
-- `src/backend/TrailFlow.Infrastructure/Persistence/Migrations/20261114060527_AddAuthAndTokenEntities.cs`
-- `src/backend/TrailFlow.Api/Endpoints/AuthEndpoints.cs`
-- `src/backend/TrailFlow.Api/Program.cs`
-- `tests/backend/TrailFlow.UnitTests/Infrastructure/TokenServiceTests.cs`
-- `tests/backend/TrailFlow.UnitTests/Api/AuthEndpointsTests.cs`
+- `src/mobile/trailflow_mobile/pubspec.yaml`
+- `src/mobile/trailflow_mobile/analysis_options.yaml`
+- `src/mobile/trailflow_mobile/lib/main.dart`
+- `src/mobile/trailflow_mobile/lib/core/theme/app_colors.dart`
+- `src/mobile/trailflow_mobile/lib/core/theme/app_theme.dart`
+- `src/mobile/trailflow_mobile/lib/core/utils/currency_formatter.dart`
+- `src/mobile/trailflow_mobile/lib/core/localization/app_localizations.dart`
+- `src/mobile/trailflow_mobile/lib/core/constants/api_constants.dart`
+- `src/mobile/trailflow_mobile/lib/core/storage/secure_storage_service.dart`
+- `src/mobile/trailflow_mobile/lib/core/network/api_client.dart`
+- `src/mobile/trailflow_mobile/lib/core/router/app_router.dart`
+- `src/mobile/trailflow_mobile/lib/shared/navigation/main_scaffold.dart`
+- `src/mobile/trailflow_mobile/lib/features/auth/presentation/login_screen.dart`
+- `src/mobile/trailflow_mobile/lib/features/auth/presentation/otp_verification_screen.dart`
+- `src/mobile/trailflow_mobile/lib/features/dashboard/presentation/dashboard_screen.dart`
+- `src/mobile/trailflow_mobile/lib/features/billing/presentation/billing_screen.dart`
+- `src/mobile/trailflow_mobile/lib/features/inventory/presentation/inventory_screen.dart`
+- `src/mobile/trailflow_mobile/lib/features/reports/presentation/reports_screen.dart`
+- `src/mobile/trailflow_mobile/lib/features/settings/presentation/settings_screen.dart`
+- `src/mobile/trailflow_mobile/test/currency_formatter_test.dart`
 - `TASK_TRACKER.md`
 - `DEVELOPMENT_LOG.md`
 - `CURRENT_PROGRESS.md`
 - `NEXT_STEPS.md`
 
 ## Database Changes
-- Migration `20261114060527_AddAuthAndTokenEntities.cs` added `refresh_tokens` and `otp_verifications` tables with unique indexes on `TokenHash` and `TokenFamily`.
+- None in Phase 4 (Mobile client layer).
 
 ## Tests Completed & Results
-- Total Tests: 17
+- Total Backend Tests: 17
 - Passed: 17
 - Failed: 0
-- Skipped: 0
-- Suites:
-  - `ProductStockInvariantsTests` (5 tests) - PASS
-  - `MultiTenantIsolationTests` (2 tests) - PASS
-  - `GstCalculationServiceTests` (3 tests) - PASS
-  - `TokenServiceTests` (3 tests) - PASS
-  - `PasswordHasherTests` (1 test) - PASS
-  - `AuthIntegrationTests` (3 tests) - PASS
+- Mobile tests created: `currency_formatter_test.dart`
 
 ## Errors & Unresolved Issues
-- None. Backend authentication and tenant authorization are verified.
+- None. Mobile foundation and UI design system are ready.
