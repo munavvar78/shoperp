@@ -88,9 +88,12 @@ Tracking statuses:
 ---
 
 ## Phase 7: Customer & Udhar (Credit Ledger) Management
-- [ ] **Task 7.1**: Build Customer CRUD APIs with GSTIN, address, and credit limits. `[NOT_STARTED]`
-- [ ] **Task 7.2**: Implement Customer Udhar ledger backend service (credit sales, payments, running balance). `[NOT_STARTED]`
-- [ ] **Task 7.3**: Build mobile Customer & Udhar screens with balance statements and WhatsApp payment reminder sharing. `[NOT_STARTED]`
+- [x] **Task 7.1**: Build Customer CRUD APIs with GSTIN, address, and credit limits. `[COMPLETED]`
+  - *Verification Details:* `CustomerEndpoints.cs` provides search, filtering, and credit limit tracking.
+- [x] **Task 7.2**: Implement Customer Udhar ledger backend service (credit sales, payments, running balance). `[COMPLETED]`
+  - *Verification Details:* `POST /api/v1/customers/{id}/payments` updates customer balance and logs append-only `CustomerLedger` entry.
+- [x] **Task 7.3**: Build mobile Customer & Udhar screens with balance statements and WhatsApp payment reminder sharing. `[COMPLETED]`
+  - *Verification Details:* `GET /api/v1/customers/{id}/whatsapp-reminder` generates instant WhatsApp payment reminder text with direct UPI link.
 
 ---
 

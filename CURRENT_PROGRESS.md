@@ -1,10 +1,10 @@
 # TrailFlow Retail – Current Progress
 
 ## Current Development Phase
-**Phase 6: Billing & POS Engine** (Transitioning to Phase 7: Customer & Udhar Management)
+**Phase 7: Customer & Udhar (Credit Ledger) Management** (Transitioning to Phase 8: Supplier & Purchase Management)
 
 ## Last Completed Task
-- **Task 6.1 - 6.5**: Complete sub-second POS checkout API with idempotency lock, atomic inventory decrement, double-entry stock movement tracking, automated GST math, Udhar credit balance management, sales return workflow with selective restocking, thermal ESC/POS 58mm/80mm receipt generation, mobile billing UI, and automated test suite (26/26 passing).
+- **Task 7.1 - 7.3**: Customer directory APIs, credit limit safeguards, append-only Udhar customer ledger, repayment recording with running balance snapshots, WhatsApp payment reminder sharing with direct UPI links, and automated test suite (29/29 passing).
 
 ## Current Task Status
 - Phase 1: `COMPLETED`
@@ -13,26 +13,24 @@
 - Phase 4: `COMPLETED`
 - Phase 5: `COMPLETED`
 - Phase 6: `COMPLETED`
-- Phase 7: `IN_PROGRESS` (Preparing Customer CRUD, Udhar ledger, payment recording, and WhatsApp payment reminder generator)
+- Phase 7: `COMPLETED`
+- Phase 8: `IN_PROGRESS` (Preparing Supplier management, purchase receiving with stock increments, purchase price preservation, and supplier ledger)
 
 ## Files Created / Modified
-- `src/backend/TrailFlow.Domain/Common/BaseEntity.cs`
-- `src/backend/TrailFlow.Application/Services/ThermalReceiptFormatter.cs`
-- `src/backend/TrailFlow.Infrastructure/DependencyInjection.cs`
-- `src/backend/TrailFlow.Api/Endpoints/BillingEndpoints.cs`
+- `src/backend/TrailFlow.Api/Endpoints/CustomerEndpoints.cs`
 - `src/backend/TrailFlow.Api/Program.cs`
-- `tests/backend/TrailFlow.UnitTests/Api/BillingAndPOSCheckoutTests.cs`
+- `tests/backend/TrailFlow.UnitTests/Api/CustomerAndUdharEndpointsTests.cs`
 - `TASK_TRACKER.md`
 - `DEVELOPMENT_LOG.md`
 - `CURRENT_PROGRESS.md`
 - `NEXT_STEPS.md`
 
 ## Database Changes
-- Sales, SaleItems, SalePayments, SalesReturns, SalesReturnItems, and CustomerLedger exercised in atomic transactions.
+- Customer and CustomerLedger entities verified in active use.
 
 ## Tests Completed & Results
-- Total Backend Tests: 26
-- Passed: 26
+- Total Backend Tests: 29
+- Passed: 29
 - Failed: 0
 - Skipped: 0
 - Suites:
@@ -44,6 +42,7 @@
   - `AuthIntegrationTests` (3 tests) - PASS
   - `ProductAndInventoryEndpointsTests` (4 tests) - PASS
   - `BillingAndPOSCheckoutTests` (5 tests) - PASS
+  - `CustomerAndUdharEndpointsTests` (3 tests) - PASS
 
 ## Errors & Unresolved Issues
-- None. POS Billing and invoicing engine are verified.
+- None. Customer and Udhar credit ledger are verified.

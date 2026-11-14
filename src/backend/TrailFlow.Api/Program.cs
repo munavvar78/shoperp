@@ -104,6 +104,7 @@ app.MapGet("/api/health", () => Results.Ok(new
 app.MapAuthEndpoints();
 app.MapProductEndpoints();
 app.MapBillingEndpoints();
+app.MapCustomerEndpoints();
 
 app.Run();
 

@@ -1,20 +1,29 @@
 # TrailFlow Retail – Next Steps
 
-## Immediate Next Actions (Phase 7 Execution)
+## Immediate Next Actions (Phase 8 Execution)
 
-1. **Implement Customer & Udhar (Credit) Backend APIs (`TrailFlow.Api/Endpoints/CustomerEndpoints.cs`)**:
-   - `GET /api/v1/customers`: Paginated customer directory with search by name or mobile, filter by outstanding Udhar.
-   - `GET /api/v1/customers/{id}`: Detailed customer profile, credit limit, current balance, and purchase summary.
-   - `POST /api/v1/customers`: Create customer with name, phone, address, optional GSTIN, and credit limit.
-   - `PUT /api/v1/customers/{id}`: Update customer profile and credit limit.
-   - `GET /api/v1/customers/{id}/ledger`: Append-only statement of credit sales, repayments, running balance, and date range filters.
-   - `POST /api/v1/customers/{id}/payments`: Record repayment (Cash or UPI) against outstanding Udhar, reducing balance and inserting running balance record into `CustomerLedger`.
-   - `GET /api/v1/customers/{id}/whatsapp-reminder`: Generates formatted text message with shop name, outstanding amount, invoice references, and dynamic UPI payment string (`upi://pay?pa=...`) for instant 1-click sharing on WhatsApp.
+1. **Implement Supplier & Purchase Management APIs (`TrailFlow.Api/Endpoints/SupplierAndPurchaseEndpoints.cs`)**:
+   - `GET /api/v1/suppliers` & `POST /api/v1/suppliers` (Directory, contact, GSTIN, running payable balance).
+   - `GET /api/v1/suppliers/{id}` (Details and recent transactions).
+   - `POST /api/v1/purchases`:
+     - Records incoming supplier bill.
+     - Atomically increases product inventory (`AddStock`).
+     - Inserts inbound `StockMovement` of type `Purchase`.
+     - Updates product `PurchasePrice` (preserving accurate costs for COGS and gross profit calculations).
+     - If unpaid balance remains, increments `supplier.CurrentBalance` and records credit entry in `SupplierLedger`.
+   - `GET /api/v1/purchases` & `GET /api/v1/purchases/{id}`.
+   - `POST /api/v1/suppliers/{id}/payments`:
+     - Records payment disbursement to supplier (Cash, UPI, Bank Transfer).
+     - Decrements `supplier.CurrentBalance` and records debit entry in `SupplierLedger`.
+   - `POST /api/v1/purchases/{id}/return`:
+     - Generates Debit Note.
+     - Deducts stock from inventory with `PurchaseReturn` movement type.
+     - Reduces supplier payable balance.
 
 2. **Automated Unit & Integration Tests**:
-   - Ledger debit/credit balance integrity.
-   - Credit limit enforcement warnings.
-   - Repayment calculation and running balance snapshot correctness.
+   - Stock increment upon purchase receiving.
+   - Purchase price updating.
+   - Supplier ledger balance tracking.
 
-3. **Proceed to Phase 8**:
-   - Supplier & Purchase Management (procurement bills, supplier ledger, and purchase cost preservation).
+3. **Proceed to Phase 9**:
+   - Expenses & Financial Reports (P&L, COGS, Tax Reports).

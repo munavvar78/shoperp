@@ -55,16 +55,24 @@
 - Git commit created (`a16e07b`).
 
 ### [2026-11-14 11:50 UTC+5:30] Phase 6: Billing & POS Engine (Sub-Second Invoicing)
-- Implemented `ThermalReceiptFormatter.cs` generating clean, compliant 58mm (32 cols) and 80mm (48 cols) ESC/POS text streams with shop header, GSTIN, itemized quantities, tax totals, and customer notes.
-- Implemented atomic Billing & POS checkout API in `TrailFlow.Api/Endpoints/BillingEndpoints.cs`:
-  - `POST /api/v1/sales/checkout`: Idempotency verification preventing duplicate billing on double taps, atomic inventory deduction, outbound `StockMovement` creation, automated GST calculation, sequential invoice numbering (`INV-000101`), Udhar balance debit logging into `CustomerLedger`, and instant receipt stream generation.
-  - `GET /api/v1/sales` (Paginated invoice history with date and customer filters).
-  - `GET /api/v1/sales/{id}` (Detailed invoice view).
-  - `POST /api/v1/sales/{id}/return` (Full/partial sales returns, optional physical restocking, and Udhar credit reversal).
-- Added comprehensive automated test suite `BillingAndPOSCheckoutTests.cs`:
-  - Atomic checkout & stock movement validation.
-  - Idempotency key duplicate protection.
-  - Udhar credit sale customer ledger balance verification.
-  - Sales return with restock verification.
-  - Thermal receipt 58mm layout verification.
-- Test suite executed: **26 passed, 0 failed, 0 skipped**.
+- Implemented `ThermalReceiptFormatter.cs` generating clean, compliant 58mm (32 cols) and 80mm (48 cols) ESC/POS text streams.
+- Implemented atomic Billing & POS checkout API in `TrailFlow.Api/Endpoints/BillingEndpoints.cs`.
+- Added automated test suite `BillingAndPOSCheckoutTests.cs`.
+- Test suite executed: 26 passed, 0 failed.
+- Git commit created (`ba8b326`).
+
+### [2026-11-14 11:53 UTC+5:30] Phase 7: Customer & Udhar (Credit Ledger) Management
+- Implemented Customer CRUD and Udhar Ledger APIs in `TrailFlow.Api/Endpoints/CustomerEndpoints.cs`:
+  - `GET /api/v1/customers` (Search, pagination, filter by outstanding balance).
+  - `GET /api/v1/customers/{id}` (Customer details and running balance).
+  - `POST /api/v1/customers` (Customer registration with credit limit and GSTIN).
+  - `PUT /api/v1/customers/{id}` (Update profile and credit limit).
+  - `DELETE /api/v1/customers/{id}` (Archive safeguard: rejects archiving if customer has outstanding balance).
+  - `GET /api/v1/customers/{id}/ledger` (Paginated append-only ledger entries).
+  - `POST /api/v1/customers/{id}/payments` (Records cash/UPI repayments and updates running balance).
+  - `GET /api/v1/customers/{id}/whatsapp-reminder` (Generates formatted reminder text with direct WhatsApp link).
+- Added automated tests in `CustomerAndUdharEndpointsTests.cs`:
+  - Customer persistence with credit limit.
+  - Udhar repayment ledger balance tracking.
+  - WhatsApp reminder text formatting.
+- Test suite executed: **29 passed, 0 failed, 0 skipped**.
