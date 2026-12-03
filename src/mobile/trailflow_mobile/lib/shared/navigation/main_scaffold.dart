@@ -10,10 +10,10 @@ class MainScaffold extends StatelessWidget {
 
   int _calculateSelectedIndex(BuildContext context) {
     final String location = GoRouterState.of(context).uri.path;
-    if (location.startsWith('/billing')) return 1;
+    if (location.startsWith('/billing') || location.startsWith('/bills')) return 1;
     if (location.startsWith('/inventory')) return 2;
-    if (location.startsWith('/reports')) return 3;
-    if (location.startsWith('/settings')) return 4;
+    if (location.startsWith('/customers')) return 3;
+    if (location.startsWith('/settings') || location.startsWith('/reports')) return 4;
     return 0; // dashboard
   }
 
@@ -29,7 +29,7 @@ class MainScaffold extends StatelessWidget {
         context.go('/inventory');
         break;
       case 3:
-        context.go('/reports');
+        context.go('/customers');
         break;
       case 4:
         context.go('/settings');
@@ -47,7 +47,7 @@ class MainScaffold extends StatelessWidget {
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,
         onDestinationSelected: (index) => _onItemTapped(index, context),
-        indicatorColor: AppColors.primaryLight.withOpacity(0.2),
+        indicatorColor: AppColors.primaryLight.withValues(alpha: 0.2),
         destinations: [
           NavigationDestination(
             icon: const Icon(Icons.dashboard_outlined),
@@ -61,7 +61,7 @@ class MainScaffold extends StatelessWidget {
                 color: AppColors.primary,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.point_of_sale, color: Colors.white, size: 24),
+              child: const Icon(Icons.point_of_sale, color: Colors.white, size: 22),
             ),
             selectedIcon: Container(
               padding: const EdgeInsets.all(6),
@@ -69,7 +69,7 @@ class MainScaffold extends StatelessWidget {
                 color: AppColors.secondary,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.point_of_sale, color: Colors.white, size: 24),
+              child: const Icon(Icons.point_of_sale, color: Colors.white, size: 22),
             ),
             label: strings.billing,
           ),
@@ -78,10 +78,10 @@ class MainScaffold extends StatelessWidget {
             selectedIcon: const Icon(Icons.inventory_2, color: AppColors.primary),
             label: strings.inventory,
           ),
-          NavigationDestination(
-            icon: const Icon(Icons.analytics_outlined),
-            selectedIcon: const Icon(Icons.analytics, color: AppColors.primary),
-            label: strings.reports,
+          const NavigationDestination(
+            icon: Icon(Icons.book_outlined),
+            selectedIcon: Icon(Icons.book, color: AppColors.primary),
+            label: 'Khata',
           ),
           NavigationDestination(
             icon: const Icon(Icons.more_horiz),
@@ -93,4 +93,3 @@ class MainScaffold extends StatelessWidget {
     );
   }
 }
-

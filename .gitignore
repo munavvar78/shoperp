@@ -12,7 +12,7 @@ project.lock.json
 project.fragment.lock.json
 artifacts/
 
-## Flutter / Dart
+## Flutter / Dart / Android / Uploads
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
@@ -20,6 +20,12 @@ artifacts/
 build/
 .pub-cache/
 .pub/
+.kotlin/
+*.apk
+*.aab
+hs_err_pid*.log
+replay_pid*.log
+src/backend/TrailFlow.Api/wwwroot/uploads/
 
 ## Docker / Environment
 .env

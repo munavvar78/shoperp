@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/presentation/otp_verification_screen.dart';
 import '../../features/billing/presentation/billing_screen.dart';
+import '../../features/billing/presentation/bills_history_screen.dart';
+import '../../features/customers/presentation/customers_screen.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
 import '../../features/inventory/presentation/inventory_screen.dart';
 import '../../features/reports/presentation/reports_screen.dart';
@@ -14,7 +16,7 @@ final GlobalKey<NavigatorState> _shellNavigatorKey = GlobalKey<NavigatorState>()
 
 final GoRouter appRouter = GoRouter(
   navigatorKey: _rootNavigatorKey,
-  initialLocation: '/dashboard',
+  initialLocation: '/login',
   routes: [
     GoRoute(
       path: '/login',
@@ -23,8 +25,13 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/verify-otp',
       builder: (context, state) {
-        final phone = state.extra as String? ?? '';
-        return OtpVerificationScreen(phoneNumber: phone);
+        final extra = state.extra as Map<String, dynamic>?;
+        final phone = extra?['phone'] as String? ?? '';
+        final devOtp = extra?['devOtp'] as String?;
+        return OtpVerificationScreen(
+          phoneNumber: phone,
+          devOtp: devOtp,
+        );
       },
     ),
     ShellRoute(
@@ -40,8 +47,16 @@ final GoRouter appRouter = GoRouter(
           builder: (context, state) => const BillingScreen(),
         ),
         GoRoute(
+          path: '/bills',
+          builder: (context, state) => const BillsHistoryScreen(),
+        ),
+        GoRoute(
           path: '/inventory',
           builder: (context, state) => const InventoryScreen(),
+        ),
+        GoRoute(
+          path: '/customers',
+          builder: (context, state) => const CustomersScreen(),
         ),
         GoRoute(
           path: '/reports',
@@ -55,4 +70,3 @@ final GoRouter appRouter = GoRouter(
     ),
   ],
 );
-

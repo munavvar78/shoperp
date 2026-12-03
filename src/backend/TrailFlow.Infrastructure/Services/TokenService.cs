@@ -26,7 +26,11 @@ public class TokenService : ITokenService
         _context = context;
         _configuration = configuration;
 
-        var jwtKey = _configuration["Jwt:SecretKey"] ?? "TrailFlow_Production_Grade_Super_Secret_Key_For_Jwt_Auth_2026_Minimum_32_Chars!";
+        var jwtKey = _configuration["Jwt:SecretKey"];
+        if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
+        {
+            throw new InvalidOperationException("Jwt:SecretKey must be configured and at least 32 characters long.");
+        }
         _jwtKeyBytes = Encoding.UTF8.GetBytes(jwtKey);
         _issuer = _configuration["Jwt:Issuer"] ?? "TrailFlowRetailApi";
         _audience = _configuration["Jwt:Audience"] ?? "TrailFlowRetailMobile";
@@ -115,6 +119,9 @@ public class TokenService : ITokenService
         string deviceId,
         CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(rawRefreshToken) || string.IsNullOrWhiteSpace(deviceId))
+            return Result<TokenResponse>.Failure("Refresh token and device identifier are required.");
+
         var tokenHash = HashToken(rawRefreshToken);
 
         var existingToken = await _context.RefreshTokens
@@ -145,12 +152,26 @@ public class TokenService : ITokenService
         if (existingToken.IsExpired)
             return Result<TokenResponse>.Failure("Refresh token has expired. Please log in again.");
 
+        if (existingToken.User == null || !existingToken.User.IsActive)
+        {
+            existingToken.IsRevoked = true;
+            existingToken.RevokedAtUtc = DateTime.UtcNow;
+            await _context.SaveChangesAsync(cancellationToken);
+            return Result<TokenResponse>.Failure("User account is deactivated.");
+        }
+
+        if (!string.Equals(existingToken.DeviceId, deviceId.Trim(), StringComparison.Ordinal))
+        {
+            return Result<TokenResponse>.Failure("Refresh token device mismatch.");
+        }
+
         // Revoke current token
         existingToken.IsRevoked = true;
         existingToken.RevokedAtUtc = DateTime.UtcNow;
 
-        // Determine user active shop & role if assigned
+        // Determine user active shop & role (IgnoreQueryFilters since refresh has no tenant HTTP context)
         var shopUser = await _context.ShopUsers
+            .IgnoreQueryFilters()
             .FirstOrDefaultAsync(su => su.UserId == existingToken.UserId && su.IsActive, cancellationToken);
 
         var activeShopId = shopUser?.ShopId;
@@ -227,6 +248,9 @@ public class TokenService : ITokenService
 
     public async Task<bool> RevokeTokenFamilyAsync(string rawRefreshToken, CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(rawRefreshToken))
+            return false;
+
         var tokenHash = HashToken(rawRefreshToken);
         var token = await _context.RefreshTokens.FirstOrDefaultAsync(rt => rt.TokenHash == tokenHash, cancellationToken);
         if (token == null)

@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using TrailFlow.Api.Filters;
 using TrailFlow.Application.Common.Interfaces;
 using TrailFlow.Domain.Entities;
 using TrailFlow.Domain.Enums;
@@ -51,19 +53,16 @@ public static class StaffEndpoints
     {
         var staffGroup = app.MapGroup("/api/v1/staff")
             .WithTags("Staff & Permissions")
-            .RequireAuthorization();
+            .RequireAuthorization()
+            .AddEndpointFilter<RequireShopContextEndpointFilter>();
 
-        // 1. List staff for current active shop
+        // 1. List staff for current active shop (Owner / Manager)
         staffGroup.MapGet("/", async (
             IApplicationDbContext dbContext,
             ICurrentTenantService tenantService) =>
         {
-            if (!tenantService.HasShopContext)
-            {
-                return Results.BadRequest(new { error = "Active shop context is required." });
-            }
-
             var shopUsers = await dbContext.ShopUsers
+                .AsNoTracking()
                 .Include(su => su.User)
                 .Where(su => su.ShopId == tenantService.ShopId)
                 .OrderBy(su => su.CreatedAtUtc)
@@ -81,27 +80,23 @@ public static class StaffEndpoints
             )).ToList();
 
             return Results.Ok(result);
-        });
+        }).RequireAuthorization("RequireManagerOrAbove");
 
         // 2. Add / Invite staff member (Owner only)
         staffGroup.MapPost("/", async (
             InviteStaffRequest request,
             IApplicationDbContext dbContext,
-            ICurrentTenantService tenantService) =>
+            ICurrentTenantService tenantService,
+            IPasswordHasher passwordHasher) =>
         {
-            if (!tenantService.HasShopContext)
-            {
-                return Results.BadRequest(new { error = "Active shop context is required." });
-            }
-
             if (string.IsNullOrWhiteSpace(request.PhoneNumber) || string.IsNullOrWhiteSpace(request.FullName))
             {
                 return Results.BadRequest(new { error = "Phone number and full name are required." });
             }
 
+            var shopId = tenantService.ShopId!.Value;
             var normalizedPhone = request.PhoneNumber.Trim();
 
-            // Find or create user
             var user = await dbContext.Users
                 .FirstOrDefaultAsync(u => u.PhoneNumber == normalizedPhone);
 
@@ -112,16 +107,14 @@ public static class StaffEndpoints
                     PhoneNumber = normalizedPhone,
                     FullName = request.FullName.Trim(),
                     Email = request.Email?.Trim(),
-                    PasswordHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString("N")[..8]), // Temporary initial hash
+                    PasswordHash = passwordHasher.HashPassword(Guid.NewGuid().ToString("N")),
                     IsActive = true
                 };
                 dbContext.Users.Add(user);
-                await dbContext.SaveChangesAsync();
             }
 
-            // Check if already in this shop
             var existingMembership = await dbContext.ShopUsers
-                .FirstOrDefaultAsync(su => su.ShopId == tenantService.ShopId && su.UserId == user.Id);
+                .FirstOrDefaultAsync(su => su.ShopId == shopId && su.UserId == user.Id);
 
             if (existingMembership != null)
             {
@@ -130,6 +123,17 @@ public static class StaffEndpoints
                     existingMembership.IsActive = true;
                     existingMembership.Role = request.Role;
                     existingMembership.PermissionsJson = request.PermissionsJson;
+
+                    dbContext.AuditLogs.Add(new AuditLog
+                    {
+                        ShopId = shopId,
+                        UserId = tenantService.UserId,
+                        Action = "STAFF_REACTIVATED",
+                        EntityName = nameof(ShopUser),
+                        EntityId = existingMembership.Id,
+                        NewValuesJson = JsonSerializer.Serialize(new { TargetUserId = user.Id, Role = request.Role.ToString(), IsActive = true })
+                    });
+
                     await dbContext.SaveChangesAsync();
                     return Results.Ok(new { message = "Staff member re-activated.", userId = user.Id });
                 }
@@ -138,7 +142,7 @@ public static class StaffEndpoints
 
             var shopUser = new ShopUser
             {
-                ShopId = tenantService.ShopId!.Value,
+                ShopId = shopId,
                 UserId = user.Id,
                 Role = request.Role,
                 IsActive = true,
@@ -147,15 +151,14 @@ public static class StaffEndpoints
 
             dbContext.ShopUsers.Add(shopUser);
 
-            // Audit log
             dbContext.AuditLogs.Add(new AuditLog
             {
-                ShopId = tenantService.ShopId!.Value,
-                UserId = user.Id,
+                ShopId = shopId,
+                UserId = tenantService.UserId,
                 Action = "STAFF_INVITED",
                 EntityName = nameof(ShopUser),
                 EntityId = shopUser.Id,
-                NewValuesJson = $"{{\"Role\":\"{request.Role}\",\"Phone\":\"{normalizedPhone}\"}}"
+                NewValuesJson = JsonSerializer.Serialize(new { TargetUserId = user.Id, Role = request.Role.ToString(), Phone = normalizedPhone })
             });
 
             await dbContext.SaveChangesAsync();
@@ -169,27 +172,40 @@ public static class StaffEndpoints
             });
         }).RequireAuthorization("RequireShopOwner");
 
-        // 3. Update staff role & status (Owner only)
+        // 3. Update staff role & status (Owner only, protects sole active Owner)
         staffGroup.MapPut("/{userId:guid}/role", async (
             Guid userId,
             UpdateStaffRoleRequest request,
             IApplicationDbContext dbContext,
             ICurrentTenantService tenantService) =>
         {
-            if (!tenantService.HasShopContext)
-            {
-                return Results.BadRequest(new { error = "Active shop context is required." });
-            }
-
+            var shopId = tenantService.ShopId!.Value;
             var shopUser = await dbContext.ShopUsers
-                .FirstOrDefaultAsync(su => su.ShopId == tenantService.ShopId && su.UserId == userId);
+                .FirstOrDefaultAsync(su => su.ShopId == shopId && su.UserId == userId);
 
             if (shopUser == null)
             {
                 return Results.NotFound(new { error = "Staff member not found in this shop." });
             }
 
+            // Invariant: Cannot demote or deactivate the sole active Owner of a shop
+            bool isLeavingOwnerRole = shopUser.Role == RoleType.Owner && shopUser.IsActive &&
+                                      (request.Role != RoleType.Owner || request.IsActive == false);
+
+            if (isLeavingOwnerRole)
+            {
+                var ownerCount = await dbContext.ShopUsers
+                    .CountAsync(su => su.ShopId == shopId && su.Role == RoleType.Owner && su.IsActive);
+
+                if (ownerCount <= 1)
+                {
+                    return Results.BadRequest(new { error = "Cannot demote or deactivate the only active Owner of the shop." });
+                }
+            }
+
             var oldRole = shopUser.Role;
+            var oldActive = shopUser.IsActive;
+
             shopUser.Role = request.Role;
             if (request.IsActive.HasValue)
             {
@@ -202,13 +218,13 @@ public static class StaffEndpoints
 
             dbContext.AuditLogs.Add(new AuditLog
             {
-                ShopId = tenantService.ShopId!.Value,
-                UserId = userId,
+                ShopId = shopId,
+                UserId = tenantService.UserId,
                 Action = "STAFF_ROLE_UPDATED",
                 EntityName = nameof(ShopUser),
                 EntityId = shopUser.Id,
-                OldValuesJson = $"{{\"Role\":\"{oldRole}\"}}",
-                NewValuesJson = $"{{\"Role\":\"{request.Role}\",\"IsActive\":{shopUser.IsActive}}}"
+                OldValuesJson = JsonSerializer.Serialize(new { TargetUserId = userId, Role = oldRole.ToString(), IsActive = oldActive }),
+                NewValuesJson = JsonSerializer.Serialize(new { TargetUserId = userId, Role = shopUser.Role.ToString(), IsActive = shopUser.IsActive })
             });
 
             await dbContext.SaveChangesAsync();
@@ -222,30 +238,25 @@ public static class StaffEndpoints
             });
         }).RequireAuthorization("RequireShopOwner");
 
-        // 4. Revoke / Remove staff member (Owner only, cannot remove self if sole owner)
+        // 4. Revoke / Remove staff member (Owner only, cannot remove sole Owner)
         staffGroup.MapDelete("/{userId:guid}", async (
             Guid userId,
             IApplicationDbContext dbContext,
             ICurrentTenantService tenantService) =>
         {
-            if (!tenantService.HasShopContext)
-            {
-                return Results.BadRequest(new { error = "Active shop context is required." });
-            }
-
+            var shopId = tenantService.ShopId!.Value;
             var shopUser = await dbContext.ShopUsers
-                .FirstOrDefaultAsync(su => su.ShopId == tenantService.ShopId && su.UserId == userId);
+                .FirstOrDefaultAsync(su => su.ShopId == shopId && su.UserId == userId);
 
             if (shopUser == null)
             {
                 return Results.NotFound(new { error = "Staff member not found in this shop." });
             }
 
-            // Invariant: Cannot remove an Owner if they are the only active Owner of the shop
-            if (shopUser.Role == RoleType.Owner)
+            if (shopUser.Role == RoleType.Owner && shopUser.IsActive)
             {
                 var ownerCount = await dbContext.ShopUsers
-                    .CountAsync(su => su.ShopId == tenantService.ShopId && su.Role == RoleType.Owner && su.IsActive);
+                    .CountAsync(su => su.ShopId == shopId && su.Role == RoleType.Owner && su.IsActive);
 
                 if (ownerCount <= 1)
                 {
@@ -253,16 +264,16 @@ public static class StaffEndpoints
                 }
             }
 
-            shopUser.IsActive = false; // Soft revocation
+            shopUser.IsActive = false;
 
             dbContext.AuditLogs.Add(new AuditLog
             {
-                ShopId = tenantService.ShopId!.Value,
-                UserId = userId,
+                ShopId = shopId,
+                UserId = tenantService.UserId,
                 Action = "STAFF_REVOKED",
                 EntityName = nameof(ShopUser),
                 EntityId = shopUser.Id,
-                NewValuesJson = $"{{\"IsActive\":false}}"
+                NewValuesJson = JsonSerializer.Serialize(new { TargetUserId = userId, IsActive = false })
             });
 
             await dbContext.SaveChangesAsync();
@@ -270,37 +281,43 @@ public static class StaffEndpoints
             return Results.Ok(new { message = "Staff member access revoked successfully." });
         }).RequireAuthorization("RequireShopOwner");
 
-        // 5. Configure Quick PIN for Cashier Terminal Login (Self or Owner/Manager)
+        // 5. Configure Quick PIN for Cashier Terminal Login (STRICTLY scoped to active shop staff!)
         staffGroup.MapPost("/{userId:guid}/quick-pin", async (
             Guid userId,
             SetStaffQuickPinRequest request,
             IApplicationDbContext dbContext,
-            ICurrentTenantService tenantService) =>
+            ICurrentTenantService tenantService,
+            IPasswordHasher passwordHasher) =>
         {
             if (string.IsNullOrWhiteSpace(request.QuickPin) || request.QuickPin.Length != 4 || !request.QuickPin.All(char.IsDigit))
             {
                 return Results.BadRequest(new { error = "Quick PIN must be exactly 4 digits." });
             }
 
-            var user = await dbContext.Users.FirstOrDefaultAsync(u => u.Id == userId);
-            if (user == null)
+            var shopId = tenantService.ShopId!.Value;
+
+            // Cross-tenant security check: target user MUST be an active staff member of caller's active shop
+            var membership = await dbContext.ShopUsers
+                .Include(su => su.User)
+                .FirstOrDefaultAsync(su => su.ShopId == shopId && su.UserId == userId && su.IsActive);
+
+            if (membership == null || membership.User == null)
             {
-                return Results.NotFound(new { error = "User not found." });
+                return Results.NotFound(new { error = "Active staff member not found in this shop." });
             }
 
-            user.QuickPinHash = BCrypt.Net.BCrypt.HashPassword(request.QuickPin);
+            // Use unified IPasswordHasher so Quick PIN matches AuthEndpoints verification (BCrypt EnhancedHash)
+            membership.User.QuickPinHash = passwordHasher.HashPassword(request.QuickPin);
 
-            if (tenantService.HasShopContext)
+            dbContext.AuditLogs.Add(new AuditLog
             {
-                dbContext.AuditLogs.Add(new AuditLog
-                {
-                    ShopId = tenantService.ShopId!.Value,
-                    UserId = userId,
-                    Action = "QUICK_PIN_CONFIGURED",
-                    EntityName = nameof(User),
-                    EntityId = user.Id
-                });
-            }
+                ShopId = shopId,
+                UserId = tenantService.UserId,
+                Action = "QUICK_PIN_CONFIGURED",
+                EntityName = nameof(User),
+                EntityId = membership.User.Id,
+                NewValuesJson = JsonSerializer.Serialize(new { TargetUserId = userId })
+            });
 
             await dbContext.SaveChangesAsync();
 
@@ -314,15 +331,11 @@ public static class StaffEndpoints
             int page = 1,
             int pageSize = 50) =>
         {
-            if (!tenantService.HasShopContext)
-            {
-                return Results.BadRequest(new { error = "Active shop context is required." });
-            }
-
             var safePage = Math.Max(1, page);
             var safePageSize = Math.Clamp(pageSize, 1, 100);
 
             var query = dbContext.AuditLogs
+                .AsNoTracking()
                 .Where(a => a.ShopId == tenantService.ShopId)
                 .OrderByDescending(a => a.CreatedAtUtc);
 
@@ -352,4 +365,3 @@ public static class StaffEndpoints
         }).RequireAuthorization("RequireManagerOrAbove");
     }
 }
-

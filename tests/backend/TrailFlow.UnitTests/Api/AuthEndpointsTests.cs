@@ -123,7 +123,9 @@ public class AuthIntegrationTests
         tokens.ActiveShopId.Should().Be(shop.Id);
         tokens.Role.Should().Be("Owner");
 
-        var membership = await context.ShopUsers.FirstOrDefaultAsync(su => su.ShopId == shop.Id && su.UserId == user.Id);
+        var membership = await context.ShopUsers
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(su => su.ShopId == shop.Id && su.UserId == user.Id);
         membership.Should().NotBeNull();
         membership!.Role.Should().Be(RoleType.Owner);
     }

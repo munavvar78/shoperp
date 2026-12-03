@@ -11,8 +11,9 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection") 
-            ?? "Host=localhost;Port=5432;Database=trailflow_db;Username=trailflow;Password=trailflow_secret";
+        var connectionString = DatabaseConnectionStringResolver.Resolve(
+            configuration.GetConnectionString("DefaultConnection"),
+            configuration["DATABASE_URL"] ?? Environment.GetEnvironmentVariable("DATABASE_URL"));
 
         services.AddDbContext<ApplicationDbContext>(options =>
             options.UseNpgsql(connectionString, b => b.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.FullName)));
@@ -20,7 +21,8 @@ public static class DependencyInjection
         services.AddScoped<IApplicationDbContext>(provider => provider.GetRequiredService<ApplicationDbContext>());
         services.AddScoped<ICurrentTenantService, CurrentTenantService>();
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
-        services.AddScoped<ISmsProvider, MockSmsProvider>();
+        services.AddHttpClient();
+        services.AddScoped<ISmsProvider, MultiGatewaySmsProvider>();
         services.AddScoped<ITokenService, TokenService>();
         services.AddSingleton<TrailFlow.Application.Services.IGstCalculationService, TrailFlow.Application.Services.GstCalculationService>();
         services.AddHttpContextAccessor();

@@ -17,7 +17,11 @@ public class SecurityHeadersMiddleware
         context.Response.Headers.Append("X-XSS-Protection", "1; mode=block");
         context.Response.Headers.Append("Referrer-Policy", "strict-origin-when-cross-origin");
         context.Response.Headers.Append("Permissions-Policy", "accelerometer=(), camera=(self), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()");
-        context.Response.Headers.Append("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none';");
+
+        if (!context.Request.Path.StartsWithSegments("/swagger"))
+        {
+            context.Response.Headers.Append("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https: http:; frame-ancestors 'none';");
+        }
 
         if (context.Request.IsHttps)
         {

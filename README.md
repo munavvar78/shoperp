@@ -111,3 +111,4 @@ flutter run
 - **PIN & Password Security**: Salted BCrypt hashing with work factor 11.
 - **Refresh Token Invalidation**: Automatic token family invalidation if a revoked refresh token is presented.
 - **HTTP Protection**: Strict Content-Security-Policy, HSTS, frame-ancestors deny, and IP rate limiting.
+

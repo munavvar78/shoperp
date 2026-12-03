@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using TrailFlow.Api.Filters;
 using TrailFlow.Application.Common.Interfaces;
 using TrailFlow.Application.Services;
 using TrailFlow.Domain.Entities;
@@ -34,9 +35,17 @@ public record OutOfSyncStockWarning(
 
 public static class SyncEndpoints
 {
+    private static readonly JsonSerializerOptions CaseInsensitiveJson = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
     public static RouteGroupBuilder MapSyncEndpoints(this IEndpointRouteBuilder routes)
     {
-        var group = routes.MapGroup("/api/v1/sync").WithTags("Offline Sync Engine").RequireAuthorization();
+        var group = routes.MapGroup("/api/v1/sync")
+            .WithTags("Offline Sync Engine")
+            .RequireAuthorization()
+            .AddEndpointFilter<RequireShopContextEndpointFilter>();
 
         // 1. POST /api/v1/sync/batch (Idempotent durable batch processor)
         group.MapPost("/batch", async (
@@ -48,28 +57,30 @@ public static class SyncEndpoints
             if (string.IsNullOrWhiteSpace(request.DeviceId))
                 return Results.BadRequest(new { Error = "DeviceId is required for sync tracking." });
 
-            var shopId = tenantService.ShopId;
-            if (!shopId.HasValue)
-                return Results.BadRequest(new { Error = "Active shop context is required." });
+            if (request.Transactions == null || request.Transactions.Count == 0)
+                return Results.BadRequest(new { Error = "At least one sync transaction is required." });
 
-            var shop = await context.Shops.FindAsync(shopId.Value);
+            var shopId = tenantService.ShopId!.Value;
+            var deviceId = request.DeviceId.Trim();
+
+            var shop = await context.Shops.FirstOrDefaultAsync(s => s.Id == shopId);
             if (shop == null)
                 return Results.BadRequest(new { Error = "Shop not found." });
 
+            // Batch-load existing SyncTransactions in ONE query (eliminates N+1 idempotency checks)
+            var clientIds = request.Transactions.Select(t => t.ClientEntityId).Distinct().ToList();
+            var existingSyncMap = await context.SyncTransactions
+                .AsNoTracking()
+                .Where(st => st.ShopId == shopId && st.DeviceId == deviceId && clientIds.Contains(st.ClientEntityId))
+                .ToDictionaryAsync(st => st.ClientEntityId);
+
             var results = new List<SyncItemResult>();
             var stockWarnings = new List<OutOfSyncStockWarning>();
-
             long currentVersion = DateTime.UtcNow.Ticks;
 
             foreach (var item in request.Transactions)
             {
-                // IDEMPOTENCY CHECK: Has this device entity already been processed?
-                var existingSync = await context.SyncTransactions
-                    .FirstOrDefaultAsync(st => st.ShopId == shopId.Value &&
-                                               st.DeviceId == request.DeviceId &&
-                                               st.ClientEntityId == item.ClientEntityId);
-
-                if (existingSync != null)
+                if (existingSyncMap.TryGetValue(item.ClientEntityId, out var existingSync))
                 {
                     results.Add(new SyncItemResult(
                         item.ClientEntityId,
@@ -80,50 +91,58 @@ public static class SyncEndpoints
                     continue;
                 }
 
-                // Process based on EntityType
                 if (item.EntityType.Equals("Sale", StringComparison.OrdinalIgnoreCase))
                 {
                     try
                     {
-                        var checkoutData = JsonSerializer.Deserialize<CheckoutRequest>(item.PayloadJson, new JsonSerializerOptions
-                        {
-                            PropertyNameCaseInsensitive = true
-                        });
+                        var checkoutData = JsonSerializer.Deserialize<CheckoutRequest>(item.PayloadJson, CaseInsensitiveJson);
 
                         if (checkoutData == null || checkoutData.Items == null || checkoutData.Items.Count == 0)
                         {
-                            RecordSyncFailure(context, shopId.Value, request.DeviceId, item, "Invalid sale payload", currentVersion, results);
+                            await RecordSyncFailureAsync(context, shopId, deviceId, item, "Invalid sale payload", currentVersion, results);
                             continue;
                         }
 
-                        // Load products
+                        if (checkoutData.BillDiscount < 0 || checkoutData.Items.Any(ci => ci.Quantity <= 0 || ci.DiscountAmount < 0 || (ci.UnitPrice.HasValue && ci.UnitPrice.Value < 0)))
+                        {
+                            await RecordSyncFailureAsync(context, shopId, deviceId, item, "Sale contains negative prices/discounts or non-positive quantities.", currentVersion, results);
+                            continue;
+                        }
+
                         var productIds = checkoutData.Items.Select(i => i.ProductId).Distinct().ToList();
                         var products = await context.Products
                             .Include(p => p.TaxRate)
                             .Where(p => productIds.Contains(p.Id) && p.IsActive)
                             .ToDictionaryAsync(p => p.Id);
 
-                        // Check for multi-cashier stock conflicts
-                        bool hasStockConflict = false;
-                        foreach (var ci in checkoutData.Items)
+                        var missingProductId = productIds.FirstOrDefault(pid => !products.ContainsKey(pid));
+                        if (missingProductId != Guid.Empty)
                         {
-                            if (products.TryGetValue(ci.ProductId, out var product))
+                            await RecordSyncFailureAsync(context, shopId, deviceId, item, $"Product '{missingProductId}' not found or inactive.", currentVersion, results);
+                            continue;
+                        }
+
+                        Customer? customer = null;
+                        if (checkoutData.CustomerId.HasValue)
+                        {
+                            customer = await context.Customers.FirstOrDefaultAsync(c => c.Id == checkoutData.CustomerId.Value && c.IsActive);
+                            if (customer == null)
                             {
-                                if (product.CurrentStock < ci.Quantity && !shop.AllowNegativeStock)
-                                {
-                                    hasStockConflict = true;
-                                    break;
-                                }
+                                await RecordSyncFailureAsync(context, shopId, deviceId, item, $"Customer '{checkoutData.CustomerId.Value}' not found or inactive.", currentVersion, results);
+                                continue;
                             }
                         }
 
+                        // Check for multi-cashier stock conflicts before mutating
+                        bool hasStockConflict = checkoutData.Items.Any(ci =>
+                            products[ci.ProductId].CurrentStock < ci.Quantity && !shop.AllowNegativeStock);
+
                         if (hasStockConflict)
                         {
-                            // Never silently overwrite! Flag conflict for manager review.
                             var conflictSync = new SyncTransaction
                             {
-                                ShopId = shopId.Value,
-                                DeviceId = request.DeviceId,
+                                ShopId = shopId,
+                                DeviceId = deviceId,
                                 ClientEntityId = item.ClientEntityId,
                                 EntityType = item.EntityType,
                                 Action = item.Action,
@@ -144,12 +163,10 @@ public static class SyncEndpoints
                             continue;
                         }
 
-                        // Build GST Inputs
-                        var gstInputs = new List<GstItemInput>();
-                        foreach (var ci in checkoutData.Items)
+                        var gstInputs = checkoutData.Items.Select(ci =>
                         {
                             var prod = products[ci.ProductId];
-                            gstInputs.Add(new GstItemInput(
+                            return new GstItemInput(
                                 prod.Id,
                                 prod.Name,
                                 prod.HsnCode,
@@ -157,16 +174,60 @@ public static class SyncEndpoints
                                 ci.UnitPrice ?? prod.SellingPrice,
                                 ci.DiscountAmount,
                                 prod.TaxRate?.RatePercentage ?? 0m,
-                                prod.PurchasePrice));
-                        }
+                                prod.PurchasePrice);
+                        }).ToList();
 
+                        var customerStateCode = customer?.StateCode ?? shop.StateCode;
                         var gstResult = gstService.CalculateInvoice(
                             shop.StateCode,
-                            shop.StateCode,
+                            customerStateCode,
                             gstInputs,
                             checkoutData.BillDiscount);
 
-                        // Deduct stock & create movements
+                        decimal totalPaid = checkoutData.Payments?.Sum(p => p.Amount) ?? 0m;
+                        decimal balance = Math.Max(0m, gstResult.FinalPayableAmount - totalPaid);
+
+                        if (balance > 0 && customer == null)
+                        {
+                            await RecordSyncFailureAsync(context, shopId, deviceId, item, "Offline credit (Udhar) sale requires a valid CustomerId.", currentVersion, results);
+                            continue;
+                        }
+
+                        var paymentStatus = balance == 0m
+                            ? PaymentStatus.Paid
+                            : totalPaid > 0m
+                                ? PaymentStatus.Partial
+                                : PaymentStatus.Unpaid;
+
+                        string invoiceNumber = $"{shop.InvoicePrefix}{shop.NextInvoiceNumber:D6}";
+                        shop.NextInvoiceNumber++;
+
+                        var idempotencyKey = string.IsNullOrWhiteSpace(checkoutData.IdempotencyKey)
+                            ? $"SYNC-{deviceId}-{item.ClientEntityId}"
+                            : checkoutData.IdempotencyKey.Trim();
+
+                        var sale = new Sale
+                        {
+                            ShopId = shopId,
+                            CustomerId = customer?.Id,
+                            InvoiceNumber = invoiceNumber,
+                            InvoiceType = checkoutData.InvoiceType,
+                            SubTotal = gstResult.SubTotal,
+                            DiscountAmount = gstResult.TotalDiscount,
+                            TaxableAmount = gstResult.TaxableAmount,
+                            CgstAmount = gstResult.TotalCgst,
+                            SgstAmount = gstResult.TotalSgst,
+                            IgstAmount = gstResult.TotalIgst,
+                            TotalAmount = gstResult.FinalPayableAmount,
+                            RoundOff = gstResult.RoundOff,
+                            PaidAmount = totalPaid,
+                            BalanceAmount = balance,
+                            PaymentStatus = paymentStatus,
+                            Status = SaleStatus.Completed,
+                            IdempotencyKey = idempotencyKey,
+                            Notes = checkoutData.Notes?.Trim()
+                        };
+
                         var stockMovements = new List<StockMovement>();
                         foreach (var ci in checkoutData.Items)
                         {
@@ -183,48 +244,37 @@ public static class SyncEndpoints
 
                             stockMovements.Add(new StockMovement
                             {
-                                ShopId = shopId.Value,
+                                ShopId = shopId,
                                 ProductId = prod.Id,
                                 MovementType = StockMovementType.Sale,
                                 Quantity = -ci.Quantity,
                                 RemainingStockSnapshot = prod.CurrentStock,
                                 UnitCost = prod.PurchasePrice,
-                                Notes = "Offline Batch Sync Sale"
+                                ReferenceId = sale.Id,
+                                Notes = $"Offline Batch Sync Sale {invoiceNumber}"
                             });
                         }
 
-                        string invoiceNumber = $"{shop.InvoicePrefix}{shop.NextInvoiceNumber:D6}";
-                        shop.NextInvoiceNumber++;
-
-                        decimal totalPaid = checkoutData.Payments?.Sum(p => p.Amount) ?? 0m;
-                        decimal balance = Math.Max(0m, gstResult.FinalPayableAmount - totalPaid);
-
-                        var sale = new Sale
+                        if (balance > 0 && customer != null)
                         {
-                            ShopId = shopId.Value,
-                            InvoiceNumber = invoiceNumber,
-                            InvoiceType = checkoutData.InvoiceType,
-                            SubTotal = gstResult.SubTotal,
-                            DiscountAmount = gstResult.TotalDiscount,
-                            TaxableAmount = gstResult.TaxableAmount,
-                            CgstAmount = gstResult.TotalCgst,
-                            SgstAmount = gstResult.TotalSgst,
-                            IgstAmount = gstResult.TotalIgst,
-                            TotalAmount = gstResult.FinalPayableAmount,
-                            RoundOff = gstResult.RoundOff,
-                            PaidAmount = totalPaid,
-                            BalanceAmount = balance,
-                            PaymentStatus = balance == 0m ? PaymentStatus.Paid : PaymentStatus.Partial,
-                            Status = SaleStatus.Completed,
-                            IdempotencyKey = checkoutData.IdempotencyKey,
-                            Notes = checkoutData.Notes
-                        };
+                            customer.CurrentBalance += balance;
+                            context.CustomerLedgerEntries.Add(new CustomerLedger
+                            {
+                                ShopId = shopId,
+                                CustomerId = customer.Id,
+                                DebitAmount = balance,
+                                CreditAmount = 0m,
+                                BalanceAfterTransaction = customer.CurrentBalance,
+                                ReferenceId = sale.Id,
+                                Description = $"Offline Credit Sale Invoice {invoiceNumber}"
+                            });
+                        }
 
                         foreach (var outItem in gstResult.Items)
                         {
                             sale.Items.Add(new SaleItem
                             {
-                                ShopId = shopId.Value,
+                                ShopId = shopId,
                                 ProductId = outItem.ProductId,
                                 ProductName = outItem.ProductName,
                                 HsnCode = outItem.HsnCode,
@@ -238,13 +288,27 @@ public static class SyncEndpoints
                             });
                         }
 
+                        if (checkoutData.Payments != null)
+                        {
+                            foreach (var p in checkoutData.Payments)
+                            {
+                                sale.Payments.Add(new SalePayment
+                                {
+                                    ShopId = shopId,
+                                    PaymentMode = p.PaymentMode,
+                                    Amount = p.Amount,
+                                    ReferenceTransactionNumber = p.ReferenceTransactionNumber?.Trim()
+                                });
+                            }
+                        }
+
                         context.Sales.Add(sale);
                         context.StockMovements.AddRange(stockMovements);
 
                         var syncRecord = new SyncTransaction
                         {
-                            ShopId = shopId.Value,
-                            DeviceId = request.DeviceId,
+                            ShopId = shopId,
+                            DeviceId = deviceId,
                             ClientEntityId = item.ClientEntityId,
                             EntityType = item.EntityType,
                             Action = item.Action,
@@ -264,32 +328,12 @@ public static class SyncEndpoints
                     }
                     catch (Exception ex)
                     {
-                        RecordSyncFailure(context, shopId.Value, request.DeviceId, item, ex.Message, currentVersion, results);
+                        await RecordSyncFailureAsync(context, shopId, deviceId, item, ex.Message, currentVersion, results);
                     }
                 }
                 else
                 {
-                    // Generic entity sync success
-                    var genericSync = new SyncTransaction
-                    {
-                        ShopId = shopId.Value,
-                        DeviceId = request.DeviceId,
-                        ClientEntityId = item.ClientEntityId,
-                        EntityType = item.EntityType,
-                        Action = item.Action,
-                        PayloadJson = item.PayloadJson,
-                        Status = SyncStatus.Applied,
-                        ServerAppliedVersion = currentVersion
-                    };
-                    context.SyncTransactions.Add(genericSync);
-                    await context.SaveChangesAsync();
-
-                    results.Add(new SyncItemResult(
-                        item.ClientEntityId,
-                        genericSync.Id,
-                        SyncStatus.Applied.ToString(),
-                        null,
-                        currentVersion));
+                    await RecordSyncFailureAsync(context, shopId, deviceId, item, $"Unsupported sync entity type '{item.EntityType}'.", currentVersion, results);
                 }
             }
 
@@ -301,38 +345,56 @@ public static class SyncEndpoints
                 Results = results,
                 OutOfSyncStockWarnings = stockWarnings
             });
-        });
+        }).RequireAuthorization("RequireBillingAccess");
 
-        // 2. GET /api/v1/sync/pull (Delta download for mobile local SQLite cache)
+        // 2. GET /api/v1/sync/pull (Paginated delta download for mobile local SQLite cache)
         group.MapGet("/pull", async (
             [FromQuery] DateTime? sinceUtc,
+            [FromQuery] int? page,
+            [FromQuery] int? pageSize,
             IApplicationDbContext context) =>
         {
             var filterDate = sinceUtc?.ToUniversalTime() ?? DateTime.MinValue;
+            var p = !page.HasValue || page <= 0 ? 1 : page.Value;
+            var size = !pageSize.HasValue || pageSize <= 0 ? 200 : Math.Min(pageSize.Value, 500);
 
-            var products = await context.Products
-                .Include(p => p.TaxRate)
-                .Include(p => p.Unit)
-                .Where(p => p.UpdatedAtUtc >= filterDate || p.CreatedAtUtc >= filterDate)
-                .Select(p => new
+            var productsQuery = context.Products
+                .AsNoTracking()
+                .Include(pr => pr.TaxRate)
+                .Include(pr => pr.Unit)
+                .Where(pr => pr.UpdatedAtUtc >= filterDate || pr.CreatedAtUtc >= filterDate);
+
+            var totalProducts = await productsQuery.CountAsync();
+            var products = await productsQuery
+                .OrderBy(pr => pr.UpdatedAtUtc ?? pr.CreatedAtUtc)
+                .Skip((p - 1) * size)
+                .Take(size)
+                .Select(pr => new
                 {
-                    p.Id,
-                    p.Name,
-                    p.Sku,
-                    p.Barcode,
-                    p.SellingPrice,
-                    p.PurchasePrice,
-                    p.Mrp,
-                    p.CurrentStock,
-                    p.MinStockAlertLevel,
-                    TaxRatePercentage = p.TaxRate != null ? p.TaxRate.RatePercentage : 0m,
-                    UnitSymbol = p.Unit != null ? p.Unit.Symbol : "pcs",
-                    p.IsActive
+                    pr.Id,
+                    pr.Name,
+                    pr.Sku,
+                    pr.Barcode,
+                    pr.SellingPrice,
+                    pr.PurchasePrice,
+                    pr.Mrp,
+                    pr.CurrentStock,
+                    pr.MinStockAlertLevel,
+                    TaxRatePercentage = pr.TaxRate != null ? pr.TaxRate.RatePercentage : 0m,
+                    UnitSymbol = pr.Unit != null ? pr.Unit.Symbol : "pcs",
+                    pr.IsActive
                 })
                 .ToListAsync();
 
-            var customers = await context.Customers
-                .Where(c => c.UpdatedAtUtc >= filterDate || c.CreatedAtUtc >= filterDate)
+            var customersQuery = context.Customers
+                .AsNoTracking()
+                .Where(c => c.UpdatedAtUtc >= filterDate || c.CreatedAtUtc >= filterDate);
+
+            var totalCustomers = await customersQuery.CountAsync();
+            var customers = await customersQuery
+                .OrderBy(c => c.UpdatedAtUtc ?? c.CreatedAtUtc)
+                .Skip((p - 1) * size)
+                .Take(size)
                 .Select(c => new
                 {
                     c.Id,
@@ -347,6 +409,11 @@ public static class SyncEndpoints
             return Results.Ok(new
             {
                 ServerTimestampUtc = DateTime.UtcNow,
+                Page = p,
+                PageSize = size,
+                TotalProducts = totalProducts,
+                TotalCustomers = totalCustomers,
+                HasMore = (p * size) < Math.Max(totalProducts, totalCustomers),
                 Products = products,
                 Customers = customers
             });
@@ -355,7 +422,7 @@ public static class SyncEndpoints
         return group;
     }
 
-    private static void RecordSyncFailure(
+    private static async Task RecordSyncFailureAsync(
         IApplicationDbContext context,
         Guid shopId,
         string deviceId,
@@ -377,6 +444,8 @@ public static class SyncEndpoints
             ServerAppliedVersion = version
         };
         context.SyncTransactions.Add(failedRecord);
+        await context.SaveChangesAsync();
+
         results.Add(new SyncItemResult(
             item.ClientEntityId,
             null,
@@ -385,4 +454,3 @@ public static class SyncEndpoints
             version));
     }
 }
-

@@ -244,4 +244,78 @@ public class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
     }
 }
 
+public class UserConfiguration : IEntityTypeConfiguration<User>
+{
+    public void Configure(EntityTypeBuilder<User> builder)
+    {
+        builder.HasKey(u => u.Id);
+        builder.Property(u => u.PhoneNumber).HasMaxLength(20).IsRequired();
+        builder.Property(u => u.FullName).HasMaxLength(150).IsRequired();
+        builder.HasIndex(u => u.PhoneNumber).IsUnique();
+    }
+}
+
+public class ShopUserConfiguration : IEntityTypeConfiguration<ShopUser>
+{
+    public void Configure(EntityTypeBuilder<ShopUser> builder)
+    {
+        builder.HasKey(su => su.Id);
+        builder.HasIndex(su => new { su.ShopId, su.UserId }).IsUnique();
+    }
+}
+
+public class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
+{
+    public void Configure(EntityTypeBuilder<Purchase> builder)
+    {
+        builder.HasKey(p => p.Id);
+        builder.Property(p => p.PurchaseBillNumber).HasMaxLength(50).IsRequired();
+        builder.Property(p => p.SubTotal).HasPrecision(18, 2);
+        builder.Property(p => p.TaxAmount).HasPrecision(18, 2);
+        builder.Property(p => p.TotalAmount).HasPrecision(18, 2);
+        builder.Property(p => p.PaidAmount).HasPrecision(18, 2);
+        builder.Property(p => p.BalanceAmount).HasPrecision(18, 2);
+        builder.HasIndex(p => new { p.ShopId, p.SupplierId, p.PurchaseBillNumber }).IsUnique();
+        builder.HasIndex(p => new { p.ShopId, p.PurchaseDate });
+    }
+}
+
+public class PurchaseItemConfiguration : IEntityTypeConfiguration<PurchaseItem>
+{
+    public void Configure(EntityTypeBuilder<PurchaseItem> builder)
+    {
+        builder.HasKey(pi => pi.Id);
+        builder.Property(pi => pi.Quantity).HasPrecision(18, 3);
+        builder.Property(pi => pi.UnitCost).HasPrecision(18, 2);
+        builder.Property(pi => pi.TaxRatePercentage).HasPrecision(6, 2);
+        builder.Property(pi => pi.TaxAmount).HasPrecision(18, 2);
+        builder.Property(pi => pi.TotalAmount).HasPrecision(18, 2);
+    }
+}
+
+public class SalesReturnConfiguration : IEntityTypeConfiguration<SalesReturn>
+{
+    public void Configure(EntityTypeBuilder<SalesReturn> builder)
+    {
+        builder.HasKey(sr => sr.Id);
+        builder.Property(sr => sr.ReturnNumber).HasMaxLength(60).IsRequired();
+        builder.Property(sr => sr.RefundAmount).HasPrecision(18, 2);
+        builder.HasIndex(sr => new { sr.ShopId, sr.SaleId });
+        builder.HasIndex(sr => new { sr.ShopId, sr.ReturnNumber }).IsUnique();
+    }
+}
+
+public class SupplierLedgerConfiguration : IEntityTypeConfiguration<SupplierLedger>
+{
+    public void Configure(EntityTypeBuilder<SupplierLedger> builder)
+    {
+        builder.HasKey(sl => sl.Id);
+        builder.Property(sl => sl.CreditAmount).HasPrecision(18, 2);
+        builder.Property(sl => sl.DebitAmount).HasPrecision(18, 2);
+        builder.Property(sl => sl.BalanceAfterTransaction).HasPrecision(18, 2);
+        builder.Property(sl => sl.Description).HasMaxLength(255);
+        builder.HasIndex(sl => new { sl.ShopId, sl.SupplierId, sl.CreatedAtUtc });
+    }
+}
+
 

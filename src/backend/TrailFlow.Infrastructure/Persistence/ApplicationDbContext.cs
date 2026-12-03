@@ -70,8 +70,11 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
 
     private void ConfigureShopFilter<T>(ModelBuilder builder) where T : class, IShopScopedEntity
     {
+        // Fail-closed multi-tenant isolation: never return tenant rows when no ShopId context is active.
+        // Cross-shop identity queries (e.g., Auth login/switch) must explicitly call IgnoreQueryFilters()
+        // with strict UserId predicates.
         builder.Entity<T>().HasQueryFilter(e =>
-            !_currentTenantService.HasShopContext || e.ShopId == _currentTenantService.ShopId);
+            _currentTenantService.HasShopContext && e.ShopId == _currentTenantService.ShopId);
     }
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

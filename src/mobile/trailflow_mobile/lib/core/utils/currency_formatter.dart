@@ -28,7 +28,8 @@ class CurrencyFormatter {
     if (quantity % 1 == 0) {
       return '${quantity.toInt()} $unitSymbol';
     }
-    return '${quantity.toStringAsFixed(3).replaceAll(RegExp(r"([.]*0)(?!.*\d)"), "")} $unitSymbol';
+    final trimmed = quantity.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
+    return '$trimmed $unitSymbol';
   }
 }
 

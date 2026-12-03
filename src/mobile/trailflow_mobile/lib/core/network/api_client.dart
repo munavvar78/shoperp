@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:dio/dio.dart';
 import '../constants/api_constants.dart';
 import '../storage/secure_storage_service.dart';
@@ -6,12 +7,18 @@ class ApiClient {
   late final Dio dio;
   final SecureStorageService secureStorage;
 
+  /// Single-flight mutex preventing concurrent 401 responses from triggering
+  /// duplicate refresh calls (which would activate backend token-family breach revocation).
+  Completer<String?>? _refreshCompleter;
+
+  static final ApiClient instance = ApiClient(secureStorage: SecureStorageService());
+
   ApiClient({required this.secureStorage, String? customBaseUrl}) {
     dio = Dio(
       BaseOptions(
         baseUrl: customBaseUrl ?? ApiConstants.baseUrl,
-        connectTimeout: const Duration(seconds: 10),
-        receiveTimeout: const Duration(seconds: 10),
+        connectTimeout: const Duration(seconds: 15),
+        receiveTimeout: const Duration(seconds: 15),
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
@@ -22,6 +29,11 @@ class ApiClient {
     dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
+          final configuredUrl = await secureStorage.getBaseUrl();
+          if (options.baseUrl != configuredUrl) {
+            options.baseUrl = configuredUrl;
+          }
+
           final token = await secureStorage.getAccessToken();
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
@@ -29,38 +41,19 @@ class ApiClient {
           return handler.next(options);
         },
         onError: (DioException error, handler) async {
-          // Automatic Refresh on 401 Unauthorized
-          if (error.response?.statusCode == 401) {
-            final refreshToken = await secureStorage.getRefreshToken();
-            final deviceId = await secureStorage.getDeviceId() ?? 'mobile-device-01';
+          final alreadyRetried = error.requestOptions.extra['_retried'] == true;
+          final isAuthEndpoint = error.requestOptions.path.contains('/auth/');
 
-            if (refreshToken != null && refreshToken.isNotEmpty) {
+          if (error.response?.statusCode == 401 && !alreadyRetried && !isAuthEndpoint) {
+            final newAccessToken = await _refreshAccessTokenSingleFlight();
+            if (newAccessToken != null && newAccessToken.isNotEmpty) {
+              error.requestOptions.extra['_retried'] = true;
+              error.requestOptions.headers['Authorization'] = 'Bearer $newAccessToken';
               try {
-                final refreshResponse = await Dio().post(
-                  '${ApiConstants.baseUrl}${ApiConstants.refreshToken}',
-                  data: {
-                    'refreshToken': refreshToken,
-                    'deviceId': deviceId,
-                  },
-                );
-
-                if (refreshResponse.statusCode == 200) {
-                  final newAccessToken = refreshResponse.data['accessToken'];
-                  final newRefreshToken = refreshResponse.data['refreshToken'];
-
-                  await secureStorage.saveTokens(
-                    accessToken: newAccessToken,
-                    refreshToken: newRefreshToken,
-                  );
-
-                  // Retry the failed request with new access token
-                  error.requestOptions.headers['Authorization'] = 'Bearer $newAccessToken';
-                  final retryResponse = await dio.fetch(error.requestOptions);
-                  return handler.resolve(retryResponse);
-                }
-              } catch (refreshError) {
-                // Token family compromised or expired -> clear tokens
-                await secureStorage.clearAll();
+                final retryResponse = await dio.fetch(error.requestOptions);
+                return handler.resolve(retryResponse);
+              } on DioException catch (retryError) {
+                return handler.next(retryError);
               }
             }
           }
@@ -69,5 +62,58 @@ class ApiClient {
       ),
     );
   }
-}
 
+  Future<String?> _refreshAccessTokenSingleFlight() async {
+    if (_refreshCompleter != null) {
+      return _refreshCompleter!.future;
+    }
+
+    final completer = Completer<String?>();
+    _refreshCompleter = completer;
+
+    try {
+      final refreshToken = await secureStorage.getRefreshToken();
+      final deviceId = await secureStorage.getDeviceId() ?? 'mobile-device-01';
+      final currentBase = await secureStorage.getBaseUrl();
+
+      if (refreshToken == null || refreshToken.isEmpty) {
+        completer.complete(null);
+        return null;
+      }
+
+      final refreshResponse = await Dio().post(
+        '$currentBase${ApiConstants.refreshToken}',
+        data: {
+          'refreshToken': refreshToken,
+          'deviceId': deviceId,
+        },
+      );
+
+      if (refreshResponse.statusCode == 200) {
+        final newAccessToken = refreshResponse.data['accessToken'] as String?;
+        final newRefreshToken = refreshResponse.data['refreshToken'] as String?;
+
+        if (newAccessToken != null && newRefreshToken != null) {
+          await secureStorage.saveTokens(
+            accessToken: newAccessToken,
+            refreshToken: newRefreshToken,
+          );
+          completer.complete(newAccessToken);
+          return newAccessToken;
+        }
+      }
+
+      await secureStorage.clearSession();
+      completer.complete(null);
+      return null;
+    } catch (_) {
+      await secureStorage.clearSession();
+      if (!completer.isCompleted) {
+        completer.complete(null);
+      }
+      return null;
+    } finally {
+      _refreshCompleter = null;
+    }
+  }
+}

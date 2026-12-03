@@ -6,6 +6,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using TrailFlow.Api.Endpoints;
 using TrailFlow.Api.Middleware;
+using TrailFlow.Application.Common.Interfaces;
 using TrailFlow.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -13,8 +14,13 @@ var builder = WebApplication.CreateBuilder(args);
 // Add Clean Architecture Infrastructure
 builder.Services.AddInfrastructure(builder.Configuration);
 
-// Configure JWT Authentication
-var jwtKey = builder.Configuration["Jwt:SecretKey"] ?? "TrailFlow_Production_Grade_Super_Secret_Key_For_Jwt_Auth_2026_Minimum_32_Chars!";
+// Configure JWT Authentication (Fail-fast if secret key is missing or weak)
+var jwtKey = builder.Configuration["Jwt:SecretKey"];
+if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
+{
+    throw new InvalidOperationException(
+        "Jwt:SecretKey must be configured via appsettings or environment variables and be at least 32 characters long.");
+}
 var keyBytes = Encoding.UTF8.GetBytes(jwtKey);
 
 builder.Services.AddAuthentication(options =>
@@ -24,8 +30,8 @@ builder.Services.AddAuthentication(options =>
 })
 .AddJwtBearer(options =>
 {
-    options.RequireHttpsMetadata = false; // Set true in strict TLS production
-    options.SaveToken = true;
+    options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+    options.SaveToken = false;
     options.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
@@ -47,7 +53,7 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("RequireInventoryAccess", policy => policy.RequireRole("Owner", "Manager", "InventoryManager"));
 });
 
-// Add Rate Limiting
+// Add Rate Limiting (Global + Strict Auth Brute-Force Limiter)
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -61,6 +67,34 @@ builder.Services.AddRateLimiter(options =>
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = 20
         });
+    });
+
+    options.AddPolicy("auth-strict", httpContext =>
+    {
+        var partitionKey = httpContext.Connection.RemoteIpAddress?.ToString() ?? "auth-global";
+        return RateLimitPartition.GetFixedWindowLimiter($"auth:{partitionKey}", _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 10, // Max 10 auth attempts per minute per IP
+            Window = TimeSpan.FromMinutes(1),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        });
+    });
+});
+
+// Configure CORS (Development allows local web clients; Production restricts to configured origins)
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("DevCors", policy =>
+        policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod());
+
+    options.AddPolicy("ProdCors", policy =>
+    {
+        if (allowedOrigins.Length > 0)
+        {
+            policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod();
+        }
     });
 });
 
@@ -101,13 +135,28 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
+// Centralized RFC 7807 Exception Handling
+app.UseMiddleware<GlobalExceptionMiddleware>();
+
 if (app.Environment.IsDevelopment())
 {
+    app.UseCors("DevCors");
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+else
+{
+    app.UseCors("ProdCors");
+    app.UseHttpsRedirection();
+}
 
-app.UseHttpsRedirection();
+// Serve uploaded product images from wwwroot/uploads
+var webRootPath = app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
+Directory.CreateDirectory(Path.Combine(webRootPath, "uploads", "products"));
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(webRootPath)
+});
 
 // Security Headers Middleware
 app.UseMiddleware<SecurityHeadersMiddleware>();
@@ -118,16 +167,45 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-// Map Health & Diagnostics
-app.MapGet("/api/health", () => Results.Ok(new
+// Map Health & Diagnostics (with real PostgreSQL connectivity check)
+app.MapGet("/api/health", async (IApplicationDbContext dbContext) =>
 {
-    Status = "Healthy",
-    Service = "TrailFlow Retail API",
-    TimestampUtc = DateTime.UtcNow
-})).WithTags("Health");
+    bool dbHealthy = false;
+    try
+    {
+        dbHealthy = await dbContext.Database.CanConnectAsync();
+    }
+    catch
+    {
+        dbHealthy = false;
+    }
+
+    var payload = new
+    {
+        Status = dbHealthy ? "Healthy" : "Degraded",
+        Service = "TrailFlow Retail API",
+        Database = dbHealthy ? "Connected" : "Unreachable",
+        TimestampUtc = DateTime.UtcNow
+    };
+
+    return dbHealthy
+        ? Results.Ok(payload)
+        : Results.Json(payload, statusCode: StatusCodes.Status503ServiceUnavailable);
+}).WithTags("Health");
+
+// Map APK Download Endpoint (Authenticated & config-driven path)
+app.MapGet("/download/apk", (IConfiguration configuration) =>
+{
+    var configuredPath = configuration["AppDistribution:ApkPath"];
+    if (string.IsNullOrWhiteSpace(configuredPath) || !System.IO.File.Exists(configuredPath))
+        return Results.NotFound(new { Error = "APK build not configured or unavailable." });
+
+    return Results.File(configuredPath, "application/vnd.android.package-archive", "trailflow-app-release.apk");
+}).WithTags("Download").RequireAuthorization();
 
 // Map Feature Endpoints
 app.MapAuthEndpoints();
+app.MapShopEndpoints();
 app.MapProductEndpoints();
 app.MapBillingEndpoints();
 app.MapCustomerEndpoints();

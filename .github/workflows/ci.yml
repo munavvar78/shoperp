@@ -20,16 +20,16 @@ jobs:
         dotnet-version: 8.0.x
 
     - name: Restore Backend Dependencies
-      run: dotnet restore TrailFlow.sln
+      run: dotnet restore TrailFlow.slnx
 
     - name: Build Backend Solution
-      run: dotnet build TrailFlow.sln --no-restore --configuration Release
+      run: dotnet build TrailFlow.slnx --no-restore --configuration Release
 
     - name: Run Backend Automated Test Suite
-      run: dotnet test TrailFlow.sln --no-build --configuration Release --verbosity normal --collect:"XPlat Code Coverage"
+      run: dotnet test tests/backend/TrailFlow.UnitTests/TrailFlow.UnitTests.csproj --no-build --configuration Release --verbosity normal --collect:"XPlat Code Coverage"
 
-  mobile-analysis:
-    name: Flutter Mobile Static Analysis
+  mobile-build-and-test:
+    name: Flutter Static Analysis & Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -45,6 +45,10 @@ jobs:
       working-directory: ./src/mobile/trailflow_mobile
       run: flutter pub get
 
-    - name: Analyze Mobile Code
+    - name: Analyze Mobile Code (Fail on Errors)
       working-directory: ./src/mobile/trailflow_mobile
-      run: flutter analyze || true
+      run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+    - name: Run Flutter Unit & Widget Tests
+      working-directory: ./src/mobile/trailflow_mobile
+      run: flutter test
