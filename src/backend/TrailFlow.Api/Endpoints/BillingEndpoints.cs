@@ -785,6 +785,17 @@ public static class BillingEndpoints
             sb.AppendLine($"*Pending Udhar (This Bill):* Rs. {sale.BalanceAmount:N2}");
         if (customer != null && customer.CurrentBalance > 0)
             sb.AppendLine($"*Total Account Udhar Due:* Rs. {customer.CurrentBalance:N2}");
+        if (!string.IsNullOrWhiteSpace(shop.UpiId))
+        {
+            var payeeName = string.IsNullOrWhiteSpace(shop.UpiPayeeName) ? shop.Name : shop.UpiPayeeName;
+            var payableDue = sale.BalanceAmount > 0 ? sale.BalanceAmount : sale.TotalAmount;
+            sb.AppendLine($"*Pay via UPI:* {shop.UpiId}");
+            if (sale.BalanceAmount > 0)
+            {
+                var upiLink = $"upi://pay?pa={Uri.EscapeDataString(shop.UpiId)}&pn={Uri.EscapeDataString(payeeName)}&am={payableDue:0.00}&cu=INR&tn={Uri.EscapeDataString(sale.InvoiceNumber)}";
+                sb.AppendLine($"UPI Link: {upiLink}");
+            }
+        }
         sb.AppendLine("----------------------------");
         sb.AppendLine(string.IsNullOrWhiteSpace(shop.TermsAndConditions)
             ? "Thank you for shopping with us!"

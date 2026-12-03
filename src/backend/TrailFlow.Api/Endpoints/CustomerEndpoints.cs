@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TrailFlow.Api.Filters;
@@ -29,7 +31,8 @@ public record RecordCustomerPaymentRequest(
     decimal Amount,
     PaymentMode PaymentMode,
     string? ReferenceNumber,
-    string? Notes);
+    string? Notes,
+    Guid? SaleId = null);
 
 public static class CustomerEndpoints
 {
@@ -267,14 +270,22 @@ public static class CustomerEndpoints
             return Results.Ok(new { TotalCount = total, Page = p, PageSize = size, Items = entries });
         });
 
-        // 7. POST /api/v1/customers/{id}/payments (Record repayment of Udhar with strict ledger reconciliation)
+        // 7. POST /api/v1/customers/{id}/payments (Atomic Udhar Settlement with Bill-Level FIFO Reconciliation + Receipt)
         group.MapPost("/{id:guid}/payments", async (
             Guid id,
             [FromBody] RecordCustomerPaymentRequest request,
-            IApplicationDbContext context) =>
+            IApplicationDbContext context,
+            ICurrentTenantService tenantService) =>
         {
             if (request.Amount <= 0)
                 return Results.BadRequest(new { Error = "Payment amount must be greater than zero." });
+
+            if (request.PaymentMode == PaymentMode.CreditUdhar)
+                return Results.BadRequest(new { Error = "Cannot settle Udhar using Credit/Udhar mode. Select Cash, UPI, or Card." });
+
+            await using var transaction = context.Database.IsRelational()
+                ? await context.Database.BeginTransactionAsync()
+                : null;
 
             var customer = await context.Customers.FirstOrDefaultAsync(c => c.Id == id && c.IsActive);
             if (customer == null)
@@ -286,8 +297,68 @@ public static class CustomerEndpoints
             if (request.Amount > customer.CurrentBalance)
                 return Results.BadRequest(new { Error = $"Payment amount Rs. {request.Amount:N2} exceeds outstanding Udhar balance of Rs. {customer.CurrentBalance:N2}." });
 
+            // Load unpaid/partial non-cancelled invoices for FIFO or targeted settlement
+            var pendingSales = await context.Sales
+                .Where(s => s.CustomerId == customer.Id
+                    && s.Status != SaleStatus.Cancelled
+                    && s.BalanceAmount > 0)
+                .OrderBy(s => s.CreatedAtUtc)
+                .ToListAsync();
+
+            if (request.SaleId.HasValue)
+            {
+                var targetSale = pendingSales.FirstOrDefault(s => s.Id == request.SaleId.Value);
+                if (targetSale == null)
+                    return Results.BadRequest(new { Error = "Specified invoice does not belong to this customer or has no pending Udhar." });
+
+                // Prioritize targeted invoice first, then carry any excess FIFO to remaining pending bills
+                pendingSales.Remove(targetSale);
+                pendingSales.Insert(0, targetSale);
+            }
+
+            var settledInvoices = new List<object>();
+            var settledInvoiceNumbers = new List<string>();
+            decimal remainingToAllocate = request.Amount;
+            var trimmedRef = string.IsNullOrWhiteSpace(request.ReferenceNumber) ? null : request.ReferenceNumber.Trim();
+
+            foreach (var sale in pendingSales)
+            {
+                if (remainingToAllocate <= 0m) break;
+
+                decimal applied = Math.Min(remainingToAllocate, sale.BalanceAmount);
+                sale.PaidAmount += applied;
+                sale.BalanceAmount -= applied;
+                sale.PaymentStatus = sale.BalanceAmount <= 0m ? PaymentStatus.Paid : PaymentStatus.Partial;
+
+                context.SalePayments.Add(new SalePayment
+                {
+                    ShopId = customer.ShopId,
+                    SaleId = sale.Id,
+                    PaymentMode = request.PaymentMode,
+                    Amount = applied,
+                    ReferenceTransactionNumber = trimmedRef ?? $"UDHAR-SETTLE-{DateTime.UtcNow:yyyyMMddHHmmss}"
+                });
+
+                settledInvoiceNumbers.Add(sale.InvoiceNumber);
+                settledInvoices.Add(new
+                {
+                    sale.Id,
+                    sale.InvoiceNumber,
+                    AppliedAmount = applied,
+                    RemainingBillBalance = sale.BalanceAmount,
+                    PaymentStatus = sale.PaymentStatus.ToString()
+                });
+
+                remainingToAllocate -= applied;
+            }
+
             var previousBalance = customer.CurrentBalance;
-            customer.CurrentBalance -= request.Amount;
+            customer.CurrentBalance = Math.Max(0m, customer.CurrentBalance - request.Amount);
+
+            var billsSummary = settledInvoiceNumbers.Count > 0
+                ? $" Bills: {string.Join(", ", settledInvoiceNumbers)}."
+                : string.Empty;
+            var notesSuffix = string.IsNullOrWhiteSpace(request.Notes) ? string.Empty : $" {request.Notes.Trim()}";
 
             var ledgerEntry = new CustomerLedger
             {
@@ -296,20 +367,51 @@ public static class CustomerEndpoints
                 DebitAmount = 0m,
                 CreditAmount = request.Amount,
                 BalanceAfterTransaction = customer.CurrentBalance,
-                Description = $"Udhar Repayment via {request.PaymentMode}. Ref: {request.ReferenceNumber ?? "N/A"}. {request.Notes}".Trim()
+                ReferenceId = request.SaleId,
+                Description = $"Udhar Settled via {request.PaymentMode}.{billsSummary} Ref: {trimmedRef ?? "N/A"}.{notesSuffix}".Trim()
             };
 
             context.CustomerLedgerEntries.Add(ledgerEntry);
+            context.AuditLogs.Add(new AuditLog
+            {
+                ShopId = customer.ShopId,
+                UserId = tenantService.UserId,
+                Action = "UDHAR_SETTLED",
+                EntityName = nameof(Customer),
+                EntityId = customer.Id,
+                OldValuesJson = JsonSerializer.Serialize(new { PreviousBalance = previousBalance }),
+                NewValuesJson = JsonSerializer.Serialize(new
+                {
+                    PaymentReceived = request.Amount,
+                    PaymentMode = request.PaymentMode.ToString(),
+                    ReferenceNumber = trimmedRef,
+                    RemainingBalance = customer.CurrentBalance,
+                    SettledInvoices = settledInvoiceNumbers
+                })
+            });
+
             await context.SaveChangesAsync();
+
+            if (transaction != null)
+                await transaction.CommitAsync();
+
+            var shop = await context.Shops.AsNoTracking().FirstOrDefaultAsync(s => s.Id == tenantService.ShopId!.Value);
+            var receiptText = BuildSettlementReceiptText(shop, customer, request.Amount, request.PaymentMode, trimmedRef, settledInvoiceNumbers, previousBalance, customer.CurrentBalance);
+            var whatsAppUrl = BuildWhatsAppUrl(customer.PhoneNumber, receiptText);
 
             return Results.Ok(new
             {
                 customer.Id,
                 customer.Name,
                 PaymentReceived = request.Amount,
+                PaymentMode = request.PaymentMode.ToString(),
+                ReferenceNumber = trimmedRef,
                 PreviousBalance = previousBalance,
                 RemainingBalance = customer.CurrentBalance,
-                LedgerId = ledgerEntry.Id
+                LedgerId = ledgerEntry.Id,
+                SettledInvoices = settledInvoices,
+                ReceiptText = receiptText,
+                WhatsAppUrl = whatsAppUrl
             });
         });
 
@@ -329,14 +431,18 @@ public static class CustomerEndpoints
             var shop = await context.Shops.AsNoTracking().FirstOrDefaultAsync(s => s.Id == tenantService.ShopId!.Value);
             var shopName = shop?.Name ?? "our shop";
 
-            var message = $"Dear {customer.Name}, this is a gentle reminder from {shopName}. Your outstanding Udhar balance is Rs. {customer.CurrentBalance:N2}. Kindly settle the bill at your convenience. Thank you!";
-            var digits = new string(customer.PhoneNumber.Where(char.IsDigit).ToArray());
-            if (digits.Length == 10)
+            var sb = new StringBuilder();
+            sb.Append($"Dear {customer.Name}, this is a gentle reminder from *{shopName}*. Your outstanding Udhar balance is *Rs. {customer.CurrentBalance:N2}*.");
+            if (!string.IsNullOrWhiteSpace(shop?.UpiId) && customer.CurrentBalance > 0)
             {
-                digits = "91" + digits;
+                var payeeName = string.IsNullOrWhiteSpace(shop.UpiPayeeName) ? shop.Name : shop.UpiPayeeName;
+                var upiLink = $"upi://pay?pa={Uri.EscapeDataString(shop.UpiId)}&pn={Uri.EscapeDataString(payeeName)}&am={customer.CurrentBalance:0.00}&cu=INR&tn={Uri.EscapeDataString($"Udhar {customer.Name}")}";
+                sb.Append($"\n\nPay easily via UPI ID: *{shop.UpiId}*\nDirect UPI Link: {upiLink}");
             }
-            var encodedMessage = Uri.EscapeDataString(message);
-            var whatsappUrl = $"https://wa.me/{digits}?text={encodedMessage}";
+            sb.Append("\nKindly settle at your convenience. Thank you!");
+
+            var message = sb.ToString();
+            var whatsappUrl = BuildWhatsAppUrl(customer.PhoneNumber, message);
 
             return Results.Ok(new
             {
@@ -349,5 +455,47 @@ public static class CustomerEndpoints
         });
 
         return group;
+    }
+
+    private static string BuildSettlementReceiptText(
+        Shop? shop,
+        Customer customer,
+        decimal amount,
+        PaymentMode paymentMode,
+        string? referenceNumber,
+        List<string> settledInvoiceNumbers,
+        decimal previousBalance,
+        decimal remainingBalance)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"*{shop?.Name ?? "TrailFlow Store"}*");
+        sb.AppendLine("*UDHAR PAYMENT RECEIPT*");
+        sb.AppendLine("----------------------------");
+        sb.AppendLine($"Customer: {customer.Name} ({customer.PhoneNumber})");
+        sb.AppendLine($"Date: {DateTime.UtcNow.ToLocalTime():dd/MM/yyyy hh:mm tt}");
+        sb.AppendLine($"Amount Received: *Rs. {amount:N2}*");
+        sb.AppendLine($"Payment Mode: {paymentMode}");
+        if (!string.IsNullOrWhiteSpace(referenceNumber))
+            sb.AppendLine($"Ref / UTR: {referenceNumber}");
+        if (settledInvoiceNumbers.Count > 0)
+            sb.AppendLine($"Bills Settled: {string.Join(", ", settledInvoiceNumbers)}");
+        sb.AppendLine("----------------------------");
+        sb.AppendLine($"Previous Udhar: Rs. {previousBalance:N2}");
+        sb.AppendLine(remainingBalance <= 0m
+            ? "*Remaining Udhar: Rs. 0.00 (FULLY SETTLED)*"
+            : $"*Remaining Udhar: Rs. {remainingBalance:N2}*");
+        sb.AppendLine("----------------------------");
+        sb.Append("Thank you for your payment!");
+        return sb.ToString();
+    }
+
+    private static string BuildWhatsAppUrl(string phoneNumber, string message)
+    {
+        var digits = new string(phoneNumber.Where(char.IsDigit).ToArray());
+        if (digits.Length == 10)
+        {
+            digits = "91" + digits;
+        }
+        return $"https://wa.me/{digits}?text={Uri.EscapeDataString(message)}";
     }
 }

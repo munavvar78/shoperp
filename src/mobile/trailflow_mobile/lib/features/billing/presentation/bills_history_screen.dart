@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../customers/presentation/udhar_settlement_sheet.dart';
 import '../data/billing_repository.dart';
 
 class BillsHistoryScreen extends StatefulWidget {
@@ -61,7 +62,6 @@ class _BillsHistoryScreenState extends State<BillsHistoryScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(
@@ -98,7 +98,11 @@ class _BillsHistoryScreenState extends State<BillsHistoryScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Expanded(child: Text('${i.productName} × ${i.quantity.toStringAsFixed(0)}')),
+                      Expanded(
+                        child: Text(
+                          '${i.productName} × ${i.quantity == i.quantity.roundToDouble() ? i.quantity.toInt().toString() : i.quantity.toStringAsFixed(3).replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '')}',
+                        ),
+                      ),
                       Text(CurrencyFormatter.format(i.totalAmount), style: const TextStyle(fontWeight: FontWeight.w600)),
                     ],
                   ),
@@ -127,6 +131,40 @@ class _BillsHistoryScreenState extends State<BillsHistoryScreen> {
                     Text(CurrencyFormatter.format(detail.balanceAmount), style: const TextStyle(color: AppColors.error, fontWeight: FontWeight.bold)),
                   ],
                 ),
+              if (detail.balanceAmount > 0 && detail.customerId != null && detail.status != 'Cancelled') ...[
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 44,
+                  child: ElevatedButton.icon(
+                    icon: const Icon(Icons.payments_outlined, size: 18),
+                    label: Text(
+                      'Settle Pending Udhar (${CurrencyFormatter.format(detail.balanceAmount)})',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.success,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      final settled = await showUdharSettlementSheet(
+                        context: context,
+                        customerId: detail.customerId!,
+                        customerName: detail.customerName,
+                        customerPhone: detail.customerPhone ?? '',
+                        pendingUdhar: detail.balanceAmount,
+                        targetSaleId: detail.id,
+                        targetInvoiceNumber: detail.invoiceNumber,
+                        targetBillBalance: detail.balanceAmount,
+                      );
+                      if (settled && mounted) {
+                        _loadSales();
+                      }
+                    },
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
 
               // Send Bill to Particular Recipient Section
@@ -216,8 +254,8 @@ class _BillsHistoryScreenState extends State<BillsHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
         title: const Text('Bills & Invoices History'),
         actions: [
@@ -227,7 +265,7 @@ class _BillsHistoryScreenState extends State<BillsHistoryScreen> {
       body: Column(
         children: [
           Container(
-            color: Colors.white,
+            color: cs.surface,
             padding: const EdgeInsets.all(12),
             child: Column(
               children: [
@@ -241,7 +279,7 @@ class _BillsHistoryScreenState extends State<BillsHistoryScreen> {
                     hintText: 'Search by invoice # or customer name...',
                     prefixIcon: const Icon(Icons.search),
                     filled: true,
-                    fillColor: Colors.grey.shade100,
+                    fillColor: cs.surfaceContainerHighest,
                     contentPadding: const EdgeInsets.symmetric(vertical: 10),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
                   ),
@@ -334,11 +372,12 @@ class _BillsHistoryScreenState extends State<BillsHistoryScreen> {
 
   Widget _chip(String label, String key) {
     final selected = _filter == key;
+    final cs = Theme.of(context).colorScheme;
     return ChoiceChip(
       label: Text(label),
       selected: selected,
       selectedColor: AppColors.primary,
-      labelStyle: TextStyle(color: selected ? Colors.white : Colors.black87, fontSize: 12, fontWeight: FontWeight.w600),
+      labelStyle: TextStyle(color: selected ? Colors.white : cs.onSurface, fontSize: 12, fontWeight: FontWeight.w600),
       onSelected: (v) {
         if (v) {
           setState(() => _filter = key);

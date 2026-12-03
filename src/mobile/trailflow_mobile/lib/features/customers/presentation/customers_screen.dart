@@ -6,7 +6,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../billing/data/billing_repository.dart';
+import '../../settings/data/shop_repository.dart';
 import '../data/customer_repository.dart';
+import 'udhar_settlement_sheet.dart';
 
 class CustomersScreen extends StatefulWidget {
   const CustomersScreen({super.key});
@@ -18,9 +20,11 @@ class CustomersScreen extends StatefulWidget {
 class _CustomersScreenState extends State<CustomersScreen> {
   final _customerRepo = CustomerRepository();
   final _billingRepo = BillingRepository();
+  final _shopRepo = ShopRepository();
   final _searchCtrl = TextEditingController();
   Timer? _debounce;
 
+  ShopProfileModel? _shopProfile;
   List<CustomerModel> _customers = [];
   double _totalPendingUdhar = 0.0;
   int _pendingCustomerCount = 0;
@@ -42,15 +46,20 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   Future<void> _loadCustomers() async {
     setState(() => _isLoading = true);
-    final res = await _customerRepo.getCustomers(
-      search: _searchCtrl.text.trim().isNotEmpty ? _searchCtrl.text.trim() : null,
-      hasOutstandingBalance: _onlyUdharPending ? true : null,
-    );
+    final results = await Future.wait([
+      _customerRepo.getCustomers(
+        search: _searchCtrl.text.trim().isNotEmpty ? _searchCtrl.text.trim() : null,
+        hasOutstandingBalance: _onlyUdharPending ? true : null,
+      ),
+      _shopRepo.getShopProfile(),
+    ]);
     if (!mounted) return;
+    final res = results[0] as CustomerListResult;
     setState(() {
       _customers = res.items;
       _totalPendingUdhar = res.totalPendingUdhar;
       _pendingCustomerCount = res.pendingCustomerCount;
+      _shopProfile = results[1] as ShopProfileModel?;
       _isLoading = false;
     });
   }
@@ -97,7 +106,6 @@ class _CustomersScreenState extends State<CustomersScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(
         builder: (modalCtx, setModalState) => Padding(
@@ -237,150 +245,26 @@ class _CustomersScreenState extends State<CustomersScreen> {
     );
   }
 
-  void _showReceivePaymentDialog(CustomerModel customer) {
-    final amountCtrl = TextEditingController(text: customer.currentBalance.toStringAsFixed(0));
-    final notesCtrl = TextEditingController();
-    int paymentMode = 1; // 1=Cash, 2=UPI
-
-    showDialog(
+  Future<void> _showReceivePaymentDialog(
+    CustomerModel customer, {
+    String? targetSaleId,
+    String? targetInvoiceNumber,
+    double? targetBillBalance,
+  }) async {
+    final settled = await showUdharSettlementSheet(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (dialogCtx, setDialogState) {
-          final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
-          final invalid = amt <= 0 || amt > customer.currentBalance;
-          final remaining = (customer.currentBalance - amt).clamp(0.0, double.infinity);
-
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: Text('Receive Udhar: ${customer.name}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Pending Udhar: ${CurrencyFormatter.format(customer.currentBalance)}',
-                    style: const TextStyle(color: AppColors.error, fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      ActionChip(
-                        label: const Text('Full Udhar'),
-                        onPressed: () => setDialogState(() => amountCtrl.text = customer.currentBalance.toStringAsFixed(2)),
-                      ),
-                      if (customer.currentBalance >= 100)
-                        ActionChip(
-                          label: const Text('₹100'),
-                          onPressed: () => setDialogState(() => amountCtrl.text = '100'),
-                        ),
-                      if (customer.currentBalance >= 500)
-                        ActionChip(
-                          label: const Text('₹500'),
-                          onPressed: () => setDialogState(() => amountCtrl.text = '500'),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: amountCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    onChanged: (_) => setDialogState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'Amount Received (₹)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ChoiceChip(
-                          label: const Center(child: Text('CASH')),
-                          selected: paymentMode == 1,
-                          selectedColor: AppColors.primary,
-                          labelStyle: TextStyle(color: paymentMode == 1 ? Colors.white : Colors.black),
-                          onSelected: (_) => setDialogState(() => paymentMode = 1),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: ChoiceChip(
-                          label: const Center(child: Text('UPI')),
-                          selected: paymentMode == 2,
-                          selectedColor: AppColors.primary,
-                          labelStyle: TextStyle(color: paymentMode == 2 ? Colors.white : Colors.black),
-                          onSelected: (_) => setDialogState(() => paymentMode = 2),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: notesCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Notes / UPI Ref (optional)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: invalid ? Colors.red.shade50 : Colors.green.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      invalid
-                          ? 'Enter an amount between ₹1 and ${CurrencyFormatter.format(customer.currentBalance)}'
-                          : 'Balance after payment: ${CurrencyFormatter.format(remaining)}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: invalid ? AppColors.error : AppColors.success,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-              ElevatedButton(
-                onPressed: invalid
-                    ? null
-                    : () async {
-                        Navigator.pop(ctx);
-                        final res = await _customerRepo.recordPayment(
-                          customerId: customer.id,
-                          amount: amt,
-                          paymentMode: paymentMode,
-                          notes: notesCtrl.text,
-                        );
-                        if (!mounted) return;
-                        if (res.isSuccess) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('Payment recorded! Remaining Udhar: ${CurrencyFormatter.format(res.remainingBalance)}'),
-                              backgroundColor: AppColors.success,
-                            ),
-                          );
-                          _loadCustomers();
-                        } else {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(res.error ?? 'Payment failed'), backgroundColor: AppColors.error),
-                          );
-                        }
-                      },
-                style: ElevatedButton.styleFrom(backgroundColor: AppColors.success, foregroundColor: Colors.white),
-                child: const Text('Record Payment'),
-              ),
-            ],
-          );
-        },
-      ),
+      customerId: customer.id,
+      customerName: customer.name,
+      customerPhone: customer.phoneNumber,
+      pendingUdhar: customer.currentBalance,
+      targetSaleId: targetSaleId,
+      targetInvoiceNumber: targetInvoiceNumber,
+      targetBillBalance: targetBillBalance,
+      shopProfile: _shopProfile,
     );
+    if (settled && mounted) {
+      _loadCustomers();
+    }
   }
 
   Future<void> _showCustomerKhataSheet(CustomerModel customer) async {
@@ -390,7 +274,6 @@ class _CustomersScreenState extends State<CustomersScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => DefaultTabController(
         length: 2,
@@ -418,6 +301,24 @@ class _CustomersScreenState extends State<CustomersScreen> {
                         ],
                       ),
                     ),
+                    if (customer.currentBalance > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: ElevatedButton.icon(
+                          icon: const Icon(Icons.payments_outlined, size: 15),
+                          label: const Text('Settle'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.success,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                          ),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _showReceivePaymentDialog(customer);
+                          },
+                        ),
+                      ),
                     IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
                   ],
                 ),
@@ -506,10 +407,21 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
                                     Text(CurrencyFormatter.format(b.totalAmount), style: const TextStyle(fontWeight: FontWeight.bold)),
-                                    if (b.balanceAmount > 0)
-                                      Text(
-                                        'Udhar: ${CurrencyFormatter.format(b.balanceAmount)}',
-                                        style: const TextStyle(fontSize: 11, color: AppColors.error, fontWeight: FontWeight.bold),
+                                    if (b.balanceAmount > 0 && b.status != 'Cancelled')
+                                      InkWell(
+                                        onTap: () {
+                                          Navigator.pop(ctx);
+                                          _showReceivePaymentDialog(
+                                            customer,
+                                            targetSaleId: b.id,
+                                            targetInvoiceNumber: b.invoiceNumber,
+                                            targetBillBalance: b.balanceAmount,
+                                          );
+                                        },
+                                        child: Text(
+                                          'Settle ${CurrencyFormatter.format(b.balanceAmount)} →',
+                                          style: const TextStyle(fontSize: 11, color: AppColors.error, fontWeight: FontWeight.bold),
+                                        ),
                                       ),
                                   ],
                                 ),
@@ -531,8 +443,10 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
         title: const Text('Khata & Udhar Ledger'),
         actions: [
@@ -591,12 +505,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
                     controller: _searchCtrl,
                     onChanged: _onSearchChanged,
                     decoration: InputDecoration(
-                      hintText: 'Search customer name or mobile...',
+                      hintText: 'Search name or mobile...',
                       prefixIcon: const Icon(Icons.search),
                       filled: true,
-                      fillColor: Colors.white,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                      fillColor: cs.surface,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: cs.outlineVariant)),
                     ),
                   ),
                 ),
@@ -604,7 +518,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 FilterChip(
                   label: const Text('Udhar Only'),
                   selected: _onlyUdharPending,
-                  selectedColor: AppColors.secondary.withValues(alpha: 0.2),
+                  selectedColor: AppColors.secondary.withValues(alpha: 0.22),
                   onSelected: (v) {
                     setState(() => _onlyUdharPending = v);
                     _loadCustomers();
@@ -622,10 +536,10 @@ class _CustomersScreenState extends State<CustomersScreen> {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            const Icon(Icons.people_outline, size: 60, color: Colors.grey),
+                            Icon(Icons.people_outline, size: 60, color: cs.onSurfaceVariant),
                             const SizedBox(height: 10),
-                            const Text('No customers found', style: TextStyle(color: Colors.grey, fontSize: 15)),
-                            const SizedBox(height: 10),
+                            Text('No customers found', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 15)),
+                            const SizedBox(height: 12),
                             ElevatedButton.icon(
                               icon: const Icon(Icons.person_add),
                               label: const Text('Add First Customer'),
@@ -637,111 +551,150 @@ class _CustomersScreenState extends State<CustomersScreen> {
                     : RefreshIndicator(
                         onRefresh: _loadCustomers,
                         child: ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 84),
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 92),
                           itemCount: _customers.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
+                          separatorBuilder: (_, __) => const SizedBox(height: 10),
                           itemBuilder: (_, idx) {
                             final c = _customers[idx];
                             final hasUdhar = c.currentBalance > 0;
                             return Card(
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                              child: Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Column(
-                                  children: [
-                                    Row(
-                                      children: [
-                                        CircleAvatar(
-                                          backgroundColor: hasUdhar ? Colors.orange.shade50 : Colors.green.shade50,
-                                          child: Text(
-                                            c.name.isNotEmpty ? c.name[0].toUpperCase() : 'C',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              color: hasUdhar ? AppColors.secondary : AppColors.success,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text(c.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                                              Text(c.phoneNumber, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                                              if (c.creditLimit > 0)
-                                                Text(
-                                                  'Limit: ${CurrencyFormatter.format(c.creditLimit)}',
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    color: c.hasOverdue ? AppColors.error : Colors.grey,
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
-                                        ),
-                                        Column(
-                                          crossAxisAlignment: CrossAxisAlignment.end,
-                                          children: [
-                                            Text(
-                                              CurrencyFormatter.format(c.currentBalance),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: () => _showCustomerKhataSheet(c),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 22,
+                                            backgroundColor: hasUdhar
+                                                ? AppColors.secondary.withValues(alpha: isDark ? 0.22 : 0.12)
+                                                : AppColors.success.withValues(alpha: isDark ? 0.22 : 0.12),
+                                            child: Text(
+                                              c.name.isNotEmpty ? c.name[0].toUpperCase() : 'C',
                                               style: TextStyle(
-                                                fontSize: 16,
                                                 fontWeight: FontWeight.bold,
-                                                color: hasUdhar ? AppColors.error : AppColors.success,
+                                                fontSize: 17,
+                                                color: hasUdhar ? AppColors.secondary : AppColors.success,
                                               ),
                                             ),
-                                            Text(
-                                              hasUdhar ? 'Udhar Pending' : 'Settled',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w600,
-                                                color: hasUdhar ? AppColors.error : AppColors.success,
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  c.name,
+                                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: cs.onSurface),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(c.phoneNumber, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                                                if (c.creditLimit > 0)
+                                                  Text(
+                                                    'Limit: ${CurrencyFormatter.format(c.creditLimit)}',
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      color: c.hasOverdue ? cs.error : cs.onSurfaceVariant,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Column(
+                                            crossAxisAlignment: CrossAxisAlignment.end,
+                                            children: [
+                                              Text(
+                                                CurrencyFormatter.format(c.currentBalance),
+                                                style: TextStyle(
+                                                  fontSize: 17,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: hasUdhar ? cs.error : AppColors.success,
+                                                ),
+                                              ),
+                                              Container(
+                                                margin: const EdgeInsets.only(top: 3),
+                                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: (hasUdhar ? cs.error : AppColors.success).withValues(alpha: isDark ? 0.2 : 0.1),
+                                                  borderRadius: BorderRadius.circular(6),
+                                                ),
+                                                child: Text(
+                                                  hasUdhar ? 'Udhar Pending' : 'Settled',
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: hasUdhar ? cs.error : AppColors.success,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                      const Divider(height: 18),
+                                      if (hasUdhar) ...[
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: ElevatedButton.icon(
+                                                icon: const Icon(Icons.payments_outlined, size: 17),
+                                                label: const Text('Settle Udhar'),
+                                                style: ElevatedButton.styleFrom(
+                                                  backgroundColor: AppColors.success,
+                                                  foregroundColor: Colors.white,
+                                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                                  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                                                ),
+                                                onPressed: () => _showReceivePaymentDialog(c),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: OutlinedButton.icon(
+                                                icon: const Icon(Icons.chat_outlined, size: 17, color: Color(0xFF25D366)),
+                                                label: const Text('Remind', style: TextStyle(color: Color(0xFF25D366))),
+                                                style: OutlinedButton.styleFrom(
+                                                  side: const BorderSide(color: Color(0xFF25D366)),
+                                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                                  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                                                ),
+                                                onPressed: () => _sendWhatsAppReminder(c),
                                               ),
                                             ),
                                           ],
                                         ),
+                                        const SizedBox(height: 6),
                                       ],
-                                    ),
-                                    const Divider(height: 16),
-                                    Row(
-                                      children: [
-                                        if (hasUdhar) ...[
-                                          ElevatedButton.icon(
-                                            icon: const Icon(Icons.payments_outlined, size: 15),
-                                            label: const Text('Receive'),
-                                            style: ElevatedButton.styleFrom(
-                                              backgroundColor: AppColors.success,
-                                              foregroundColor: Colors.white,
-                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                              textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: TextButton.icon(
+                                              icon: const Icon(Icons.receipt_long, size: 17),
+                                              label: const Text('View Khata & Bills'),
+                                              style: TextButton.styleFrom(
+                                                alignment: Alignment.centerLeft,
+                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                              ),
+                                              onPressed: () => _showCustomerKhataSheet(c),
                                             ),
-                                            onPressed: () => _showReceivePaymentDialog(c),
                                           ),
-                                          const SizedBox(width: 6),
-                                          OutlinedButton.icon(
-                                            icon: const Icon(Icons.chat, size: 15, color: Colors.green),
-                                            label: const Text('Remind', style: TextStyle(color: Colors.green)),
-                                            style: OutlinedButton.styleFrom(
-                                              side: const BorderSide(color: Colors.green),
-                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                              textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                                            ),
-                                            onPressed: () => _sendWhatsAppReminder(c),
+                                          IconButton(
+                                            icon: Icon(Icons.edit_outlined, size: 20, color: cs.onSurfaceVariant),
+                                            tooltip: 'Edit Customer',
+                                            onPressed: () => _showAddOrEditCustomerSheet(existing: c),
                                           ),
                                         ],
-                                        const Spacer(),
-                                        TextButton.icon(
-                                          icon: const Icon(Icons.receipt_long, size: 15),
-                                          label: const Text('Khata & Bills'),
-                                          onPressed: () => _showCustomerKhataSheet(c),
-                                        ),
-                                        IconButton(
-                                          icon: const Icon(Icons.edit_outlined, size: 18, color: Colors.grey),
-                                          onPressed: () => _showAddOrEditCustomerSheet(existing: c),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             );

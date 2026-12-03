@@ -13,7 +13,12 @@ class MainScaffold extends StatelessWidget {
     if (location.startsWith('/billing') || location.startsWith('/bills')) return 1;
     if (location.startsWith('/inventory')) return 2;
     if (location.startsWith('/customers')) return 3;
-    if (location.startsWith('/settings') || location.startsWith('/reports')) return 4;
+    if (location.startsWith('/settings') ||
+        location.startsWith('/reports') ||
+        location.startsWith('/staff') ||
+        location.startsWith('/expenses')) {
+      return 4;
+    }
     return 0; // dashboard
   }
 

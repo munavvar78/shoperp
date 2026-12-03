@@ -114,8 +114,11 @@ public static class ProductEndpoints
                     prod.Barcode,
                     prod.HsnCode,
                     prod.Brand,
+                    CategoryId = prod.CategoryId,
                     CategoryName = prod.Category != null ? prod.Category.Name : null,
+                    UnitId = prod.UnitId,
                     UnitSymbol = prod.Unit != null ? prod.Unit.Symbol : "pcs",
+                    TaxRateId = prod.TaxRateId,
                     TaxRatePercentage = prod.TaxRate != null ? prod.TaxRate.RatePercentage : 0m,
                     prod.PurchasePrice,
                     prod.SellingPrice,
@@ -323,16 +326,20 @@ public static class ProductEndpoints
             product.Sku = request.Sku?.Trim() ?? product.Sku;
             product.HsnCode = request.HsnCode?.Trim();
             product.Brand = request.Brand?.Trim();
-            product.CategoryId = request.CategoryId;
-            product.UnitId = request.UnitId;
-            product.TaxRateId = request.TaxRateId;
+            if (request.CategoryId.HasValue)
+                product.CategoryId = request.CategoryId;
+            if (request.UnitId.HasValue)
+                product.UnitId = request.UnitId;
+            if (request.TaxRateId.HasValue)
+                product.TaxRateId = request.TaxRateId;
             product.PurchasePrice = request.PurchasePrice;
             product.SellingPrice = request.SellingPrice;
             product.Mrp = request.Mrp;
             product.MinStockAlertLevel = request.MinStockAlertLevel;
             product.ExpiryDate = request.ExpiryDate;
             product.BatchNumber = request.BatchNumber?.Trim();
-            product.ImageUrl = request.ImageUrl;
+            if (request.ImageUrl != null)
+                product.ImageUrl = request.ImageUrl;
 
             await context.SaveChangesAsync();
             return Results.Ok(new { product.Id, product.Name, product.SellingPrice, product.CurrentStock });
@@ -503,16 +510,81 @@ public static class ProductEndpoints
             return Results.Created($"/api/v1/categories/{category.Id}", new { category.Id, category.Name });
         }).RequireAuthorization("RequireInventoryAccess");
 
-        group.MapGet("/units", async (IApplicationDbContext context) =>
+        group.MapGet("/units", async (
+            IApplicationDbContext context,
+            ICurrentTenantService tenantService) =>
         {
-            var units = await context.Units
-                .AsNoTracking()
+            var shopId = tenantService.ShopId!.Value;
+            var existingUnits = await context.Units
                 .Where(u => u.IsActive)
-                .OrderBy(u => u.Name)
-                .Select(u => new { u.Id, u.Name, u.Symbol, BaseType = u.BaseType.ToString(), u.ConversionFactor })
                 .ToListAsync();
 
-            return Results.Ok(units);
+            var standardUnits = new (string Name, string Symbol, BaseUnitType BaseType, decimal Factor)[]
+            {
+                ("Piece", "pcs", BaseUnitType.Piece, 1m),
+                ("Kilogram", "kg", BaseUnitType.Kilogram, 1m),
+                ("Gram", "g", BaseUnitType.Gram, 0.001m),
+                ("Liter", "L", BaseUnitType.Litre, 1m),
+                ("Milliliter", "ml", BaseUnitType.Millilitre, 0.001m),
+                ("Packet", "pkt", BaseUnitType.Packet, 1m),
+                ("Box", "box", BaseUnitType.Box, 1m)
+            };
+
+            var existingSymbols = new HashSet<string>(
+                existingUnits.Select(u => u.Symbol.Trim()),
+                StringComparer.OrdinalIgnoreCase);
+
+            var addedAny = false;
+            foreach (var std in standardUnits)
+            {
+                if (!existingSymbols.Contains(std.Symbol))
+                {
+                    var newUnit = new Unit
+                    {
+                        ShopId = shopId,
+                        Name = std.Name,
+                        Symbol = std.Symbol,
+                        BaseType = std.BaseType,
+                        ConversionFactor = std.Factor,
+                        IsActive = true
+                    };
+                    context.Units.Add(newUnit);
+                    existingUnits.Add(newUnit);
+                    existingSymbols.Add(std.Symbol);
+                    addedAny = true;
+                }
+            }
+
+            if (addedAny)
+            {
+                await context.SaveChangesAsync();
+            }
+
+            var displayOrder = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["pcs"] = 0,
+                ["kg"] = 1,
+                ["g"] = 2,
+                ["L"] = 3,
+                ["ml"] = 4,
+                ["pkt"] = 5,
+                ["box"] = 6
+            };
+
+            var orderedUnits = existingUnits
+                .OrderBy(u => displayOrder.TryGetValue(u.Symbol.Trim(), out var rank) ? rank : 100)
+                .ThenBy(u => u.Name)
+                .Select(u => new
+                {
+                    u.Id,
+                    u.Name,
+                    u.Symbol,
+                    BaseType = u.BaseType.ToString(),
+                    u.ConversionFactor
+                })
+                .ToList();
+
+            return Results.Ok(orderedUnits);
         });
 
         group.MapGet("/tax-rates", async (IApplicationDbContext context) =>

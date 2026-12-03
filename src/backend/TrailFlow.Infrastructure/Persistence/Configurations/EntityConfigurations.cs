@@ -38,6 +38,10 @@ public class ShopConfiguration : IEntityTypeConfiguration<Shop>
         builder.Property(s => s.Phone).HasMaxLength(15).IsRequired();
         builder.Property(s => s.StateCode).HasMaxLength(2).IsRequired();
         builder.Property(s => s.InvoicePrefix).HasMaxLength(10).IsRequired();
+        builder.Property(s => s.UpiId).HasMaxLength(100);
+        builder.Property(s => s.UpiPayeeName).HasMaxLength(120);
+        builder.Property(s => s.UpiQrImageUrl).HasMaxLength(500);
+        builder.Property(s => s.PreferredQrMode).HasMaxLength(20).HasDefaultValue("Dynamic").IsRequired();
         
         builder.HasIndex(s => s.Gstin);
         builder.HasIndex(s => s.Phone);

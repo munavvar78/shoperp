@@ -22,6 +22,12 @@ public class Shop : BaseEntity
     public bool IsGstRegistered { get; set; } = false;
     public bool AllowNegativeStock { get; set; } = false;
 
+    // UPI & QR Payment Settings
+    public string? UpiId { get; set; }
+    public string? UpiPayeeName { get; set; }
+    public string? UpiQrImageUrl { get; set; }
+    public string PreferredQrMode { get; set; } = "Dynamic"; // "Dynamic" | "Uploaded"
+
     public ICollection<ShopUser> ShopUsers { get; set; } = new List<ShopUser>();
     public ICollection<Product> Products { get; set; } = new List<Product>();
     public ICollection<Category> Categories { get; set; } = new List<Category>();

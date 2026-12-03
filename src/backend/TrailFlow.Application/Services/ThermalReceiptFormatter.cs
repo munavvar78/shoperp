@@ -54,8 +54,8 @@ public static class ThermalReceiptFormatter
 
             foreach (var item in sale.Items)
             {
-                var name = item.ProductName.Length > 15 ? item.ProductName[..15] : item.ProductName;
-                sb.AppendLine($"{name,-15} {item.Quantity,3:0} {item.TotalAmount,11:0.00}");
+                var name = item.ProductName.Length > 14 ? item.ProductName[..14] : item.ProductName;
+                sb.AppendLine($"{name,-14} {item.Quantity,5:0.##} {item.TotalAmount,10:0.00}");
             }
         }
         else
@@ -67,7 +67,7 @@ public static class ThermalReceiptFormatter
             foreach (var item in sale.Items)
             {
                 var name = item.ProductName.Length > 20 ? item.ProductName[..20] : item.ProductName;
-                sb.AppendLine($"{name,-21} {item.UnitPrice,7:0.00} {item.Quantity,5:0} {item.TotalAmount,11:0.00}");
+                sb.AppendLine($"{name,-20} {item.UnitPrice,7:0.00} {item.Quantity,6:0.##} {item.TotalAmount,11:0.00}");
             }
         }
 
@@ -101,6 +101,12 @@ public static class ThermalReceiptFormatter
         if (sale.BalanceAmount > 0)
         {
             sb.AppendLine(FormatLine("Udhar (Balance):", $"Rs. {sale.BalanceAmount:N2}", lineWidth));
+        }
+
+        if (!string.IsNullOrWhiteSpace(shop.UpiId))
+        {
+            sb.AppendLine(new string('-', lineWidth));
+            sb.AppendLine(CenterText($"UPI: {shop.UpiId}", lineWidth));
         }
 
         sb.AppendLine(new string('-', lineWidth));

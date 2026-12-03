@@ -20,6 +20,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
   Timer? _searchDebounce;
 
   List<ProductModel> _products = [];
+  List<UnitModel> _units = [];
   bool _isLoading = true;
   String _stockFilter = 'all'; // 'all', 'low', 'out'
   final Set<String> _updatingProductIds = {};
@@ -27,7 +28,25 @@ class _InventoryScreenState extends State<InventoryScreen> {
   @override
   void initState() {
     super.initState();
-    _loadProducts();
+    _loadInitialData();
+  }
+
+  Future<void> _loadInitialData() async {
+    await Future.wait([
+      _loadUnits(),
+      _loadProducts(),
+    ]);
+  }
+
+  Future<void> _loadUnits() async {
+    final loaded = await _productRepo.getUnits();
+    if (!mounted) return;
+    setState(() => _units = loaded);
+  }
+
+  String _formatDecimal(double val) {
+    if (val == val.roundToDouble()) return val.toInt().toString();
+    return val.toStringAsFixed(3).replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
   }
 
   @override
@@ -71,10 +90,13 @@ class _InventoryScreenState extends State<InventoryScreen> {
     }
 
     setState(() => _updatingProductIds.add(product.id));
+    final formattedDelta = _formatDecimal(delta.abs());
     final result = await _productRepo.adjustStockWithMessage(
       productId: product.id,
       quantity: delta,
-      notes: delta > 0 ? 'Quick Restock (+${delta.toInt()})' : 'Quick Deduction (${delta.toInt()})',
+      notes: delta > 0
+          ? 'Quick Restock (+$formattedDelta ${product.unitSymbol})'
+          : 'Quick Deduction (-$formattedDelta ${product.unitSymbol})',
     );
 
     if (!mounted) return;
@@ -83,7 +105,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     if (result.isSuccess) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('${product.name}: stock ${delta > 0 ? "+${delta.toInt()}" : delta.toInt()} updated!'),
+          content: Text('${product.name}: stock ${delta > 0 ? "+$formattedDelta" : "-$formattedDelta"} ${product.unitSymbol} updated!'),
           backgroundColor: AppColors.success,
           duration: const Duration(seconds: 2),
         ),
@@ -99,7 +121,12 @@ class _InventoryScreenState extends State<InventoryScreen> {
     }
   }
 
-  void _showProductFormSheet({ProductModel? existingProduct}) {
+  Future<void> _showProductFormSheet({ProductModel? existingProduct}) async {
+    if (_units.isEmpty) {
+      await _loadUnits();
+      if (!mounted) return;
+    }
+
     final isEdit = existingProduct != null;
     final nameCtrl = TextEditingController(text: existingProduct?.name ?? '');
     final barcodeCtrl = TextEditingController(text: existingProduct?.barcode ?? '');
@@ -110,11 +137,31 @@ class _InventoryScreenState extends State<InventoryScreen> {
       text: existingProduct != null ? existingProduct.purchasePrice.toStringAsFixed(2) : '',
     );
     final stockCtrl = TextEditingController(
-      text: existingProduct != null ? existingProduct.currentStock.toStringAsFixed(0) : '10',
+      text: existingProduct != null ? _formatDecimal(existingProduct.currentStock) : '10',
     );
     final minStockCtrl = TextEditingController(
-      text: existingProduct != null ? existingProduct.minStockAlertLevel.toStringAsFixed(0) : '5',
+      text: existingProduct != null ? _formatDecimal(existingProduct.minStockAlertLevel) : '5',
     );
+
+    // Resolve initial selected unit: saved unit when editing, strictly 'pcs' for new products
+    UnitModel? selectedUnit;
+    if (_units.isNotEmpty) {
+      if (isEdit) {
+        if (existingProduct.unitId != null && existingProduct.unitId!.isNotEmpty) {
+          final byId = _units.where((u) => u.id == existingProduct.unitId);
+          if (byId.isNotEmpty) selectedUnit = byId.first;
+        }
+        selectedUnit ??= _units.firstWhere(
+          (u) => u.symbol.toLowerCase() == existingProduct.unitSymbol.toLowerCase(),
+          orElse: () => _units.first,
+        );
+      } else {
+        selectedUnit = _units.firstWhere(
+          (u) => u.symbol.toLowerCase() == 'pcs',
+          orElse: () => _units.first,
+        );
+      }
+    }
 
     String? selectedImageUrl = existingProduct?.imageUrl;
     List<ProductImageSuggestionModel> aiSuggestions = [];
@@ -125,7 +172,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -221,9 +267,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.grey.shade50,
+                      color: Theme.of(modalContext).colorScheme.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: Colors.grey.shade200),
+                      border: Border.all(color: Theme.of(modalContext).colorScheme.outlineVariant),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -346,6 +392,46 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
+
+                  // Manual Product Unit Selector (pcs, kg, g, L, ml, pkt, box)
+                  Text(
+                    'Unit of Measurement *',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Theme.of(modalContext).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  if (_units.isNotEmpty)
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: _units.map((u) {
+                        final isSelected = selectedUnit?.id == u.id;
+                        final cs = Theme.of(modalContext).colorScheme;
+                        return ChoiceChip(
+                          label: Text(u.symbol),
+                          selected: isSelected,
+                          selectedColor: AppColors.primary,
+                          labelStyle: TextStyle(
+                            color: isSelected ? Colors.white : cs.onSurface,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                          onSelected: (_) => setModalState(() => selectedUnit = u),
+                        );
+                      }).toList(),
+                    )
+                  else
+                    Text(
+                      'Default unit: ${existingProduct?.unitSymbol ?? "pcs"}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(modalContext).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: barcodeCtrl,
                     decoration: InputDecoration(
@@ -364,62 +450,71 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: sellingPriceCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: const InputDecoration(
-                            labelText: 'Selling Price (₹) *',
-                            hintText: '120.00',
-                            border: OutlineInputBorder(),
+                  Builder(
+                    builder: (_) {
+                      final unitSym = selectedUnit?.symbol ?? existingProduct?.unitSymbol ?? 'pcs';
+                      return Column(
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: sellingPriceCtrl,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  decoration: InputDecoration(
+                                    labelText: 'Selling Price / $unitSym (₹) *',
+                                    hintText: '120.00',
+                                    border: const OutlineInputBorder(),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: TextField(
+                                  controller: purchasePriceCtrl,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  decoration: InputDecoration(
+                                    labelText: 'Purchase Cost / $unitSym (₹) *',
+                                    hintText: '100.00',
+                                    border: const OutlineInputBorder(),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: purchasePriceCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: const InputDecoration(
-                            labelText: 'Purchase Cost (₹) *',
-                            hintText: '100.00',
-                            border: OutlineInputBorder(),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              if (!isEdit) ...[
+                                Expanded(
+                                  child: TextField(
+                                    controller: stockCtrl,
+                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                    decoration: InputDecoration(
+                                      labelText: 'Initial Stock ($unitSym) *',
+                                      hintText: selectedUnit?.isLooseUnit == true ? '10.5' : '10',
+                                      border: const OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                              ],
+                              Expanded(
+                                child: TextField(
+                                  controller: minStockCtrl,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  decoration: InputDecoration(
+                                    labelText: 'Low Stock Alert ($unitSym) *',
+                                    hintText: '5',
+                                    border: const OutlineInputBorder(),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      if (!isEdit) ...[
-                        Expanded(
-                          child: TextField(
-                            controller: stockCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(
-                              labelText: 'Initial Stock (>= 0) *',
-                              hintText: '10',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                      ],
-                      Expanded(
-                        child: TextField(
-                          controller: minStockCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: const InputDecoration(
-                            labelText: 'Low Stock Alert Level *',
-                            hintText: '5',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 18),
                   SizedBox(
@@ -476,6 +571,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                                       sellingPrice: sell,
                                       purchasePrice: buy >= 0 ? buy : sell * 0.85,
                                       minStockAlertLevel: minStock,
+                                      unitId: selectedUnit?.id,
                                       brand: existingProduct.brand,
                                       hsnCode: existingProduct.hsnCode,
                                       imageUrl: selectedImageUrl,
@@ -487,6 +583,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                                       purchasePrice: buy > 0 ? buy : sell * 0.85,
                                       initialStock: stock,
                                       minStockAlertLevel: minStock,
+                                      unitId: selectedUnit?.id,
                                       imageUrl: selectedImageUrl,
                                     );
 
@@ -532,9 +629,12 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   void _showAdjustStockDialog(ProductModel product) {
-    final qtyCtrl = TextEditingController(text: '5');
+    final qtyCtrl = TextEditingController(text: product.isLooseUnit ? '1' : '5');
     final notesCtrl = TextEditingController();
     bool isAdding = true;
+    final List<double> presets = product.isLooseUnit
+        ? const [0.25, 0.5, 1, 2, 5, 10]
+        : const [1, 5, 10, 25, 50];
 
     showDialog(
       context: context,
@@ -590,7 +690,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                           selected: isAdding,
                           selectedColor: AppColors.success,
                           labelStyle: TextStyle(
-                            color: isAdding ? Colors.white : Colors.black87,
+                            color: isAdding ? Colors.white : Theme.of(dialogContext).colorScheme.onSurface,
                             fontWeight: FontWeight.bold,
                           ),
                           onSelected: (_) => setDialogState(() => isAdding = true),
@@ -603,7 +703,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                           selected: !isAdding,
                           selectedColor: AppColors.error,
                           labelStyle: TextStyle(
-                            color: !isAdding ? Colors.white : Colors.black87,
+                            color: !isAdding ? Colors.white : Theme.of(dialogContext).colorScheme.onSurface,
                             fontWeight: FontWeight.bold,
                           ),
                           onSelected: product.currentStock <= 0
@@ -615,16 +715,17 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Quick Quantity Chips
+                  // Quick Quantity Chips (decimal presets for kg/L, integer presets for pcs/pkt/box)
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
-                    children: [1, 5, 10, 25, 50].map((preset) {
+                    children: presets.map((preset) {
+                      final labelVal = _formatDecimal(preset);
                       return ActionChip(
-                        label: Text(isAdding ? '+$preset' : '-$preset'),
+                        label: Text(isAdding ? '+$labelVal ${product.unitSymbol}' : '-$labelVal ${product.unitSymbol}'),
                         onPressed: () {
                           setDialogState(() {
-                            qtyCtrl.text = preset.toString();
+                            qtyCtrl.text = labelVal;
                           });
                         },
                       );
@@ -656,10 +757,10 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: wouldGoNegative ? Colors.red.shade50 : Colors.blue.shade50,
+                      color: (wouldGoNegative ? AppColors.error : AppColors.primary).withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                        color: wouldGoNegative ? AppColors.error : Colors.blue.shade200,
+                        color: (wouldGoNegative ? AppColors.error : AppColors.primary).withValues(alpha: 0.4),
                       ),
                     ),
                     child: wouldGoNegative
@@ -737,8 +838,8 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
         title: const Text('Store Inventory & Stock'),
         actions: [
@@ -753,7 +854,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
         children: [
           // Live Search + Quick Filter Chips
           Container(
-            color: Colors.white,
+            color: cs.surface,
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
             child: Column(
               children: [
@@ -773,7 +874,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                           )
                         : null,
                     filled: true,
-                    fillColor: Colors.grey.shade100,
+                    fillColor: cs.surfaceContainerHighest,
                     contentPadding: const EdgeInsets.symmetric(vertical: 10),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -857,7 +958,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                                               ),
                                               const SizedBox(height: 4),
                                               Text(
-                                                'Sell: ${CurrencyFormatter.format(p.sellingPrice)}  •  Cost: ${CurrencyFormatter.format(p.purchasePrice)}',
+                                                'Sell: ${CurrencyFormatter.format(p.sellingPrice)}/${p.unitSymbol}  •  Cost: ${CurrencyFormatter.format(p.purchasePrice)}/${p.unitSymbol}',
                                                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
                                               ),
                                               Text(
@@ -912,24 +1013,24 @@ class _InventoryScreenState extends State<InventoryScreen> {
                                     Row(
                                       children: [
                                         _buildQuickStepButton(
-                                          label: '-1',
+                                          label: p.isLooseUnit ? '-0.5' : '-1',
                                           color: AppColors.error,
-                                          enabled: !isBusy && p.currentStock >= 1,
-                                          onTap: () => _quickAdjustStock(p, -1),
+                                          enabled: !isBusy && p.currentStock >= (p.isLooseUnit ? 0.5 : 1),
+                                          onTap: () => _quickAdjustStock(p, p.isLooseUnit ? -0.5 : -1),
                                         ),
                                         const SizedBox(width: 6),
                                         _buildQuickStepButton(
-                                          label: '+1',
+                                          label: p.isLooseUnit ? '+0.5' : '+1',
                                           color: AppColors.success,
                                           enabled: !isBusy,
-                                          onTap: () => _quickAdjustStock(p, 1),
+                                          onTap: () => _quickAdjustStock(p, p.isLooseUnit ? 0.5 : 1),
                                         ),
                                         const SizedBox(width: 6),
                                         _buildQuickStepButton(
-                                          label: '+5',
+                                          label: p.isLooseUnit ? '+1' : '+5',
                                           color: AppColors.success,
                                           enabled: !isBusy,
-                                          onTap: () => _quickAdjustStock(p, 5),
+                                          onTap: () => _quickAdjustStock(p, p.isLooseUnit ? 1 : 5),
                                         ),
                                         const Spacer(),
                                         TextButton.icon(
@@ -965,12 +1066,13 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   Widget _buildFilterChip(String label, String key) {
     final selected = _stockFilter == key;
+    final cs = Theme.of(context).colorScheme;
     return ChoiceChip(
       label: Text(label),
       selected: selected,
       selectedColor: AppColors.primary,
       labelStyle: TextStyle(
-        color: selected ? Colors.white : Colors.black87,
+        color: selected ? Colors.white : cs.onSurface,
         fontSize: 12,
         fontWeight: FontWeight.w600,
       ),

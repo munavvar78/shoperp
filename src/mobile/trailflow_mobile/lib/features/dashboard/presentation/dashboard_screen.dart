@@ -54,9 +54,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final strings = AppStrings.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -120,7 +121,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         selected: isSelected,
                         selectedColor: AppColors.primary,
                         labelStyle: TextStyle(
-                          color: isSelected ? Colors.white : AppColors.textPrimaryLight,
+                          color: isSelected ? Colors.white : cs.onSurface,
                           fontWeight: FontWeight.w600,
                         ),
                         onSelected: (selected) {
@@ -227,7 +228,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
               // Udhar Alert Card (Tap to open Khata & Udhar Ledger)
               Card(
-                color: Colors.white,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(12),
                   onTap: () => context.go('/customers'),
@@ -238,7 +238,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: AppColors.secondary.withValues(alpha: 0.1),
+                            color: AppColors.secondary.withValues(alpha: isDark ? 0.2 : 0.1),
                             shape: BoxShape.circle,
                           ),
                           child: const Icon(Icons.book_outlined, color: AppColors.secondary),
@@ -248,9 +248,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 'Total Udhar (Credit) Due • Tap to Manage',
-                                style: TextStyle(color: AppColors.textSecondaryLight, fontSize: 13),
+                                style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
                               ),
                               const SizedBox(height: 4),
                               Text(
@@ -275,15 +275,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
               // Low Stock Notification
               if (_summary.lowStockCount > 0)
                 Card(
-                  color: Colors.red.shade50,
+                  color: cs.error.withValues(alpha: isDark ? 0.18 : 0.08),
                   child: ListTile(
-                    leading: const Icon(Icons.warning_amber_rounded, color: AppColors.error, size: 28),
+                    leading: Icon(Icons.warning_amber_rounded, color: cs.error, size: 28),
                     title: Text(
                       '${_summary.lowStockCount} items running low on stock!',
-                      style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.error),
+                      style: TextStyle(fontWeight: FontWeight.bold, color: cs.error),
                     ),
                     subtitle: const Text('Tap to view inventory and reorder'),
-                    trailing: const Icon(Icons.chevron_right, color: AppColors.error),
+                    trailing: Icon(Icons.chevron_right, color: cs.error),
                     onTap: () => context.go('/inventory'),
                   ),
                 ),

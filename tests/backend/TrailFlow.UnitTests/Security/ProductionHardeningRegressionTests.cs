@@ -318,5 +318,177 @@ public class ProductionHardeningRegressionTests
         result.Suggestions.Should().Contain(s => s.Source == "AI Smart Match");
         result.Suggestions.Should().Contain(s => s.Source == "AI Generated");
     }
+
+    [Fact]
+    public async Task UdharFifoSettlement_ReconcilesOldestBillsFirstAndUpdatesStatuses()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        var shopId = Guid.NewGuid();
+        var tenantService = new CurrentTenantService();
+        tenantService.SetTenant(shopId);
+
+        using var db = CreateDbContext(tenantService, dbName);
+        var customer = new Customer
+        {
+            ShopId = shopId,
+            Name = "Ramesh Patel",
+            PhoneNumber = "9876543210",
+            CurrentBalance = 700m,
+            CreditLimit = 5000m,
+            IsActive = true
+        };
+        db.Customers.Add(customer);
+
+        var bill1 = new Sale
+        {
+            ShopId = shopId,
+            CustomerId = customer.Id,
+            InvoiceNumber = "INV-000001",
+            IdempotencyKey = "fifo-1",
+            TotalAmount = 300m,
+            PaidAmount = 0m,
+            BalanceAmount = 300m,
+            PaymentStatus = PaymentStatus.Unpaid,
+            Status = SaleStatus.Completed,
+            CreatedAtUtc = DateTime.UtcNow.AddDays(-2)
+        };
+        var bill2 = new Sale
+        {
+            ShopId = shopId,
+            CustomerId = customer.Id,
+            InvoiceNumber = "INV-000002",
+            IdempotencyKey = "fifo-2",
+            TotalAmount = 400m,
+            PaidAmount = 0m,
+            BalanceAmount = 400m,
+            PaymentStatus = PaymentStatus.Unpaid,
+            Status = SaleStatus.Completed,
+            CreatedAtUtc = DateTime.UtcNow.AddDays(-1)
+        };
+        db.Sales.AddRange(bill1, bill2);
+        await db.SaveChangesAsync();
+
+        // Simulate settling Rs. 500 via UPI across oldest pending bills FIFO
+        decimal settlementAmount = 500m;
+        var pendingSales = await db.Sales
+            .Where(s => s.CustomerId == customer.Id && s.Status != SaleStatus.Cancelled && s.BalanceAmount > 0)
+            .OrderBy(s => s.CreatedAtUtc)
+            .ToListAsync();
+
+        decimal remaining = settlementAmount;
+        foreach (var sale in pendingSales)
+        {
+            if (remaining <= 0m) break;
+            var applied = Math.Min(remaining, sale.BalanceAmount);
+            sale.PaidAmount += applied;
+            sale.BalanceAmount -= applied;
+            sale.PaymentStatus = sale.BalanceAmount <= 0m ? PaymentStatus.Paid : PaymentStatus.Partial;
+            db.SalePayments.Add(new SalePayment
+            {
+                ShopId = shopId,
+                SaleId = sale.Id,
+                PaymentMode = PaymentMode.Upi,
+                Amount = applied,
+                ReferenceTransactionNumber = "UTR-123456"
+            });
+            remaining -= applied;
+        }
+        customer.CurrentBalance -= settlementAmount;
+        await db.SaveChangesAsync();
+
+        bill1.BalanceAmount.Should().Be(0m);
+        bill1.PaidAmount.Should().Be(300m);
+        bill1.PaymentStatus.Should().Be(PaymentStatus.Paid);
+
+        bill2.BalanceAmount.Should().Be(200m);
+        bill2.PaidAmount.Should().Be(200m);
+        bill2.PaymentStatus.Should().Be(PaymentStatus.Partial);
+
+        customer.CurrentBalance.Should().Be(200m);
+        (await db.SalePayments.CountAsync()).Should().Be(2);
+    }
+
+    [Fact]
+    public void ThermalReceiptFormatter_IncludesConfiguredShopUpiId()
+    {
+        var shop = new Shop
+        {
+            Name = "Shreeji Kirana Store",
+            Phone = "9876543210",
+            UpiId = "shreejikirana@okaxis",
+            UpiPayeeName = "Shreeji Kirana",
+            TermsAndConditions = "Thank you!"
+        };
+        var sale = new Sale
+        {
+            InvoiceNumber = "INV-000101",
+            SubTotal = 150m,
+            TotalAmount = 150m,
+            PaidAmount = 150m,
+            BalanceAmount = 0m,
+            Items = new List<SaleItem>
+            {
+                new SaleItem { ProductName = "Sugar 1kg", Quantity = 3, UnitPrice = 50m, TotalAmount = 150m }
+            },
+            Payments = new List<SalePayment>
+            {
+                new SalePayment { PaymentMode = PaymentMode.Upi, Amount = 150m }
+            }
+        };
+
+        var receipt58 = TrailFlow.Application.Services.ThermalReceiptFormatter.FormatReceipt(
+            shop, sale, null, TrailFlow.Application.Services.ReceiptWidth.Width58mm);
+
+        receipt58.Should().Contain("UPI: shreejikirana@okaxis");
+        receipt58.Should().Contain("INV-000101");
+    }
+
+    [Fact]
+    public void DatabaseConnectionStringResolver_ParsesCloudPostgresUrl()
+    {
+        var resolved = TrailFlow.Infrastructure.DatabaseConnectionStringResolver.Resolve(
+            null,
+            "postgresql://myuser:s3cr%40t@db.example.com:6543/shop_prod?sslmode=require");
+
+        resolved.Should().Contain("Host=db.example.com");
+        resolved.Should().Contain("Port=6543");
+        resolved.Should().Contain("Database=shop_prod");
+        resolved.Should().Contain("Username=myuser");
+        resolved.Should().Contain("Password=s3cr@t");
+        resolved.Should().Contain("SSL Mode=Require");
+    }
+
+    [Fact]
+    public void ThermalReceiptFormatter_PreservesFractionalWeightAndVolumeQuantities()
+    {
+        var shop = new Shop
+        {
+            Name = "Shreeji Kirana Store",
+            Phone = "9876543210"
+        };
+        var sale = new Sale
+        {
+            InvoiceNumber = "INV-000205",
+            SubTotal = 95m,
+            TotalAmount = 95m,
+            PaidAmount = 95m,
+            BalanceAmount = 0m,
+            Items = new List<SaleItem>
+            {
+                new SaleItem { ProductName = "Basmati Rice", Quantity = 0.5m, UnitPrice = 110m, TotalAmount = 55m },
+                new SaleItem { ProductName = "Sunflower Oil", Quantity = 0.25m, UnitPrice = 160m, TotalAmount = 40m }
+            },
+            Payments = new List<SalePayment>
+            {
+                new SalePayment { PaymentMode = PaymentMode.Cash, Amount = 95m }
+            }
+        };
+
+        var receipt58 = TrailFlow.Application.Services.ThermalReceiptFormatter.FormatReceipt(
+            shop, sale, null, TrailFlow.Application.Services.ReceiptWidth.Width58mm);
+
+        receipt58.Should().Contain("0.5");
+        receipt58.Should().Contain("0.25");
+    }
 }
 

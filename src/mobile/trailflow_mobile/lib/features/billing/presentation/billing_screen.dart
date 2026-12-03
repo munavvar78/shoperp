@@ -1,28 +1,34 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/settings/app_settings_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../shared/widgets/product_image_widget.dart';
+import '../../../shared/widgets/upi_qr_widget.dart';
 import '../../customers/data/customer_repository.dart';
 import '../../products/data/product_repository.dart';
+import '../../settings/data/shop_repository.dart';
 import '../data/billing_repository.dart';
 
-class BillingScreen extends StatefulWidget {
+class BillingScreen extends ConsumerStatefulWidget {
   const BillingScreen({super.key});
 
   @override
-  State<BillingScreen> createState() => _BillingScreenState();
+  ConsumerState<BillingScreen> createState() => _BillingScreenState();
 }
 
-class _BillingScreenState extends State<BillingScreen> {
+class _BillingScreenState extends ConsumerState<BillingScreen> {
   final _billingRepo = BillingRepository();
   final _productRepo = ProductRepository();
   final _customerRepo = CustomerRepository();
+  final _shopRepo = ShopRepository();
   final _searchController = TextEditingController();
   final _partialPaidController = TextEditingController();
 
+  ShopProfileModel? _shopProfile;
   List<ProductModel> _allProducts = [];
   List<CustomerModel> _customers = [];
   CustomerModel? _selectedCustomer;
@@ -31,6 +37,7 @@ class _BillingScreenState extends State<BillingScreen> {
 
   final List<CheckoutItem> _cartItems = [];
   String _selectedPaymentMode = 'CASH'; // CASH, UPI, PARTIAL, CREDIT
+  String _partialUpfrontMode = 'CASH'; // CASH or UPI
   bool _isProcessing = false;
   String? _pendingIdempotencyKey;
 
@@ -52,11 +59,13 @@ class _BillingScreenState extends State<BillingScreen> {
     final results = await Future.wait([
       _productRepo.getProducts(),
       _customerRepo.getCustomers(),
+      _shopRepo.getShopProfile(),
     ]);
     if (!mounted) return;
     setState(() {
       _allProducts = results[0] as List<ProductModel>;
       _customers = (results[1] as CustomerListResult).items;
+      _shopProfile = results[2] as ShopProfileModel?;
       _isLoadingCatalog = false;
     });
   }
@@ -97,7 +106,6 @@ class _BillingScreenState extends State<BillingScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(
         builder: (modalCtx, setSheetState) {
@@ -278,7 +286,14 @@ class _BillingScreenState extends State<BillingScreen> {
       );
       return;
     }
-    if (currentCartQty + 1 > product.currentStock) {
+
+    final existingIndex = _cartItems.indexWhere((item) => item.productId == product.id);
+    final double step = product.isLooseUnit
+        ? (existingIndex >= 0 ? 0.5 : (product.currentStock >= 1.0 ? 1.0 : product.currentStock))
+        : 1.0;
+
+    final nextQty = double.parse((currentCartQty + step).toStringAsFixed(3));
+    if (nextQty > product.currentStock + 0.0001) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Only ${CurrencyFormatter.formatQuantity(product.currentStock, product.unitSymbol)} available for "${product.name}". Stock cannot go negative!'),
@@ -290,73 +305,186 @@ class _BillingScreenState extends State<BillingScreen> {
 
     setState(() {
       _pendingIdempotencyKey = null;
-      final existingIndex = _cartItems.indexWhere((item) => item.productId == product.id);
       if (existingIndex >= 0) {
         final existing = _cartItems[existingIndex];
-        _cartItems[existingIndex] = CheckoutItem(
-          productId: existing.productId,
-          productName: existing.productName,
-          quantity: existing.quantity + 1,
-          unitPrice: existing.unitPrice,
-          discountAmount: existing.discountAmount,
-          taxRate: existing.taxRate,
-        );
+        _cartItems[existingIndex] = existing.copyWith(quantity: nextQty);
       } else {
         _cartItems.add(
           CheckoutItem(
             productId: product.id,
             productName: product.name,
-            quantity: 1,
+            quantity: step,
             unitPrice: product.sellingPrice,
             taxRate: product.taxRatePercentage,
+            unitSymbol: product.unitSymbol,
           ),
         );
       }
     });
   }
 
-  void _incrementCartItem(int index) {
+  void _setCartItemQuantity(int index, double newQty) {
     final item = _cartItems[index];
     final available = _getAvailableStock(item.productId);
-    if (item.quantity + 1 > available) {
+    final roundedQty = double.parse(newQty.toStringAsFixed(3));
+
+    if (roundedQty <= 0) {
+      setState(() {
+        _cartItems.removeAt(index);
+        _pendingIdempotencyKey = null;
+      });
+      return;
+    }
+
+    if (roundedQty > available + 0.0001) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Max available stock (${available.toStringAsFixed(0)}) reached for "${item.productName}". Stock cannot go negative!'),
+          content: Text(
+            'Max available stock (${CurrencyFormatter.formatQuantity(available, item.unitSymbol)}) reached for "${item.productName}". Stock cannot go negative!',
+          ),
           backgroundColor: AppColors.error,
         ),
       );
       return;
     }
+
     setState(() {
       _pendingIdempotencyKey = null;
-      _cartItems[index] = CheckoutItem(
-        productId: item.productId,
-        productName: item.productName,
-        quantity: item.quantity + 1,
-        unitPrice: item.unitPrice,
-        discountAmount: item.discountAmount,
-        taxRate: item.taxRate,
-      );
+      _cartItems[index] = item.copyWith(quantity: roundedQty);
     });
+  }
+
+  void _incrementCartItem(int index) {
+    final item = _cartItems[index];
+    final step = item.isLooseUnit ? 0.25 : 1.0;
+    _setCartItemQuantity(index, item.quantity + step);
   }
 
   void _decrementCartItem(int index) {
     final item = _cartItems[index];
-    setState(() {
-      _pendingIdempotencyKey = null;
-      if (item.quantity > 1) {
-        _cartItems[index] = CheckoutItem(
-          productId: item.productId,
-          productName: item.productName,
-          quantity: item.quantity - 1,
-          unitPrice: item.unitPrice,
-          discountAmount: item.discountAmount,
-          taxRate: item.taxRate,
-        );
-      } else {
+    final step = item.isLooseUnit ? 0.25 : 1.0;
+    final nextQty = double.parse((item.quantity - step).toStringAsFixed(3));
+    if (nextQty <= 0) {
+      setState(() {
         _cartItems.removeAt(index);
-      }
-    });
+        _pendingIdempotencyKey = null;
+      });
+    } else {
+      _setCartItemQuantity(index, nextQty);
+    }
+  }
+
+  void _showCustomQuantityDialog(int index) {
+    final item = _cartItems[index];
+    final available = _getAvailableStock(item.productId);
+    final qtyText = item.quantity == item.quantity.roundToDouble()
+        ? item.quantity.toInt().toString()
+        : item.quantity.toStringAsFixed(3).replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
+    final ctrl = TextEditingController(text: qtyText);
+    final isKg = item.unitSymbol.trim().toLowerCase() == 'kg';
+    final isLitre = item.unitSymbol.trim().toLowerCase() == 'l';
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dCtx, setDialogState) {
+          final cs = Theme.of(dCtx).colorScheme;
+          final parsed = double.tryParse(ctrl.text.trim()) ?? 0.0;
+          final invalid = parsed <= 0 || parsed > available + 0.0001;
+          final previewTotal = (parsed * item.unitPrice) * (1 + item.taxRate / 100);
+
+          final presets = isKg
+              ? const [(0.25, '250g'), (0.5, '500g'), (1.0, '1 kg'), (2.0, '2 kg')]
+              : isLitre
+                  ? const [(0.25, '250ml'), (0.5, '500ml'), (1.0, '1 L'), (2.0, '2 L')]
+                  : const [(1.0, '1'), (2.0, '2'), (5.0, '5'), (10.0, '10')];
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Text(
+              'Set Quantity (${item.unitSymbol})',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    item.productName,
+                    style: TextStyle(fontWeight: FontWeight.w600, color: cs.onSurface),
+                  ),
+                  Text(
+                    'Rate: ${CurrencyFormatter.format(item.unitPrice)}/${item.unitSymbol} • Available: ${CurrencyFormatter.formatQuantity(available, item.unitSymbol)}',
+                    style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: presets.map((p) {
+                      final disabled = p.$1 > available + 0.0001;
+                      return ActionChip(
+                        label: Text(p.$2),
+                        onPressed: disabled
+                            ? null
+                            : () => setDialogState(() {
+                                  ctrl.text = p.$1 == p.$1.roundToDouble()
+                                      ? p.$1.toInt().toString()
+                                      : p.$1.toString();
+                                }),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ctrl,
+                    autofocus: true,
+                    keyboardType: TextInputType.numberWithOptions(decimal: item.isLooseUnit),
+                    onChanged: (_) => setDialogState(() {}),
+                    decoration: InputDecoration(
+                      labelText: 'Quantity (${item.unitSymbol})',
+                      hintText: item.isLooseUnit ? 'e.g., 0.5, 1.25' : 'e.g., 2',
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: (invalid ? cs.error : AppColors.success).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      invalid
+                          ? 'Enter quantity > 0 and <= ${CurrencyFormatter.formatQuantity(available, item.unitSymbol)}'
+                          : 'Line Total: ${CurrencyFormatter.format(previewTotal)}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: invalid ? cs.error : AppColors.success,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              ElevatedButton(
+                onPressed: invalid
+                    ? null
+                    : () {
+                        Navigator.pop(ctx);
+                        _setCartItemQuantity(index, parsed);
+                      },
+                child: const Text('Apply'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   void _onCheckout() async {
@@ -380,19 +508,42 @@ class _BillingScreenState extends State<BillingScreen> {
 
     double? paidOverride;
     String effectiveMode = _selectedPaymentMode;
+    String? paymentRefNumber;
+
     if (_selectedPaymentMode == 'PARTIAL') {
       final paidNow = double.tryParse(_partialPaidController.text.trim()) ?? -1;
       if (paidNow <= 0 || paidNow >= _finalTotal) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Enter partial cash paid between ₹1 and ${CurrencyFormatter.format(_finalTotal - 1)}.'),
+            content: Text('Enter partial amount paid between ₹1 and ${CurrencyFormatter.format(_finalTotal - 1)}.'),
             backgroundColor: AppColors.error,
           ),
         );
         return;
       }
       paidOverride = paidNow;
-      effectiveMode = 'CASH';
+      effectiveMode = _partialUpfrontMode;
+    }
+
+    // If collecting via UPI (full or partial), show the live amount-locked UPI QR dialog first
+    if (effectiveMode == 'UPI') {
+      final collectAmount = paidOverride ?? _finalTotal;
+      final qrConfirm = await showUpiQrPaymentDialog(
+        context: context,
+        upiId: _shopProfile?.upiId,
+        payeeName: _shopProfile?.effectivePayeeName ?? 'TrailFlow Store',
+        uploadedQrUrl: _shopProfile?.upiQrImageUrl,
+        preferredQrMode: _shopProfile?.preferredQrMode ?? 'Dynamic',
+        amount: collectAmount,
+        note: _selectedCustomer != null
+            ? 'Bill ${_selectedCustomer!.name}'
+            : 'POS Bill',
+        onConfigureTap: () => context.go('/settings'),
+      );
+      if (qrConfirm == null || !qrConfirm.confirmed) {
+        return;
+      }
+      paymentRefNumber = qrConfirm.referenceNumber;
     }
 
     _pendingIdempotencyKey ??= 'POS-${DateTime.now().millisecondsSinceEpoch}';
@@ -405,6 +556,7 @@ class _BillingScreenState extends State<BillingScreen> {
       paidAmountOverride: paidOverride,
       customerId: _selectedCustomer?.id,
       idempotencyKey: _pendingIdempotencyKey,
+      referenceTransactionNumber: paymentRefNumber,
     );
 
     if (!mounted) return;
@@ -430,6 +582,10 @@ class _BillingScreenState extends State<BillingScreen> {
 
   void _showSuccessReceiptDialog(CheckoutResult result) {
     final recipientPhoneCtrl = TextEditingController(text: result.customerPhone ?? '');
+    final paperWidth = ref.read(appSettingsProvider).receiptPaperWidth;
+    final formattedReceipt = paperWidth == '80mm'
+        ? (result.receipt80mm ?? result.receipt58mm)
+        : (result.receipt58mm ?? result.receipt80mm);
 
     showDialog(
       context: context,
@@ -524,18 +680,18 @@ class _BillingScreenState extends State<BillingScreen> {
                 ),
                 const SizedBox(height: 10),
                 const Divider(),
-                const Text('Thermal Receipt Preview:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
+                Text('Thermal Receipt Preview ($paperWidth):', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
                 const SizedBox(height: 6),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Colors.grey.shade100,
+                    color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.grey.shade300),
+                    border: Border.all(color: Theme.of(ctx).colorScheme.outlineVariant),
                   ),
                   child: Text(
-                    result.receipt58mm ?? 'Invoice: ${result.invoiceNumber}\nTotal: Rs. ${result.totalAmount}',
+                    formattedReceipt ?? 'Invoice: ${result.invoiceNumber}\nTotal: Rs. ${result.totalAmount}',
                     style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
                   ),
                 ),
@@ -557,9 +713,10 @@ class _BillingScreenState extends State<BillingScreen> {
   @override
   Widget build(BuildContext context) {
     final matchingProducts = _filteredCatalog;
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
         title: const Text('Fast POS Billing'),
         actions: [
@@ -630,7 +787,7 @@ class _BillingScreenState extends State<BillingScreen> {
 
           // Instant Product Search & Quick-Add Visual Strip
           Container(
-            color: Colors.white,
+            color: cs.surface,
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -640,7 +797,7 @@ class _BillingScreenState extends State<BillingScreen> {
                   onChanged: (val) => setState(() => _searchQuery = val),
                   decoration: InputDecoration(
                     hintText: 'Search product (sugar, chini, atta, barcode) to bill...',
-                    prefixIcon: const Icon(Icons.search, color: AppColors.primary),
+                    prefixIcon: Icon(Icons.search, color: cs.primary),
                     suffixIcon: _searchQuery.isNotEmpty
                         ? IconButton(
                             icon: const Icon(Icons.clear),
@@ -651,7 +808,7 @@ class _BillingScreenState extends State<BillingScreen> {
                           )
                         : null,
                     filled: true,
-                    fillColor: Colors.grey.shade100,
+                    fillColor: cs.surfaceContainerHighest,
                     contentPadding: const EdgeInsets.symmetric(vertical: 8),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -682,10 +839,12 @@ class _BillingScreenState extends State<BillingScreen> {
                                     width: 154,
                                     padding: const EdgeInsets.all(8),
                                     decoration: BoxDecoration(
-                                      color: inCartQty > 0 ? AppColors.primary.withValues(alpha: 0.06) : Colors.grey.shade50,
+                                      color: inCartQty > 0
+                                          ? cs.primary.withValues(alpha: isDark ? 0.2 : 0.08)
+                                          : cs.surfaceContainerHighest,
                                       borderRadius: BorderRadius.circular(12),
                                       border: Border.all(
-                                        color: inCartQty > 0 ? AppColors.primary : Colors.grey.shade200,
+                                        color: inCartQty > 0 ? cs.primary : cs.outlineVariant,
                                         width: inCartQty > 0 ? 1.5 : 1,
                                       ),
                                     ),
@@ -701,16 +860,20 @@ class _BillingScreenState extends State<BillingScreen> {
                                                 crossAxisAlignment: CrossAxisAlignment.start,
                                                 children: [
                                                   Text(
-                                                    CurrencyFormatter.format(p.sellingPrice),
-                                                    style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 13),
+                                                    '${CurrencyFormatter.format(p.sellingPrice)}/${p.unitSymbol}',
+                                                    style: TextStyle(fontWeight: FontWeight.bold, color: cs.primary, fontSize: 12),
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
                                                   ),
                                                   Text(
-                                                    p.isOutOfStock ? 'Out of stock' : 'Left: ${p.currentStock.toStringAsFixed(0)} ${p.unitSymbol}',
+                                                    p.isOutOfStock ? 'Out of stock' : 'Left: ${CurrencyFormatter.formatQuantity(p.currentStock, p.unitSymbol)}',
                                                     style: TextStyle(
-                                                      fontSize: 11,
+                                                      fontSize: 10,
                                                       fontWeight: FontWeight.w600,
-                                                      color: p.isOutOfStock ? AppColors.error : (p.isLowStock ? Colors.orange.shade800 : Colors.grey.shade700),
+                                                      color: p.isOutOfStock ? cs.error : (p.isLowStock ? Colors.orange.shade800 : cs.onSurfaceVariant),
                                                     ),
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
                                                   ),
                                                 ],
                                               ),
@@ -727,7 +890,10 @@ class _BillingScreenState extends State<BillingScreen> {
                                               Container(
                                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                                 decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(6)),
-                                                child: Text('In cart: ${inCartQty.toInt()}', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                                                child: Text(
+                                                  CurrencyFormatter.formatQuantity(inCartQty, p.unitSymbol),
+                                                  style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                                                ),
                                               )
                                             else
                                               const SizedBox.shrink(),
@@ -765,67 +931,137 @@ class _BillingScreenState extends State<BillingScreen> {
                     itemBuilder: (context, index) {
                       final item = _cartItems[index];
                       final avail = _getAvailableStock(item.productId);
+                      final isKg = item.unitSymbol.trim().toLowerCase() == 'kg';
+                      final isLitre = item.unitSymbol.trim().toLowerCase() == 'l';
+                      final loosePresets = isKg
+                          ? const [(0.25, '250g'), (0.5, '500g'), (1.0, '1 kg'), (2.0, '2 kg')]
+                          : isLitre
+                              ? const [(0.25, '250ml'), (0.5, '500ml'), (1.0, '1 L'), (2.0, '2 L')]
+                              : const <(double, String)>[];
 
                       return Card(
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         child: Padding(
                           padding: const EdgeInsets.all(10.0),
-                          child: Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              ProductImageWidget(imageUrl: _getProductImage(item.productId), productName: item.productName, size: 46, borderRadius: 8),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(item.productName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                    Text(
-                                      '${CurrencyFormatter.format(item.unitPrice)} • GST ${item.taxRate.toStringAsFixed(0)}% • Stock: ${avail.toStringAsFixed(0)}',
-                                      style: const TextStyle(color: Colors.grey, fontSize: 11),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Row(
+                              Row(
+                                children: [
+                                  ProductImageWidget(imageUrl: _getProductImage(item.productId), productName: item.productName, size: 46, borderRadius: 8),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        IconButton(
-                                          constraints: const BoxConstraints(),
-                                          padding: EdgeInsets.zero,
-                                          icon: const Icon(Icons.remove_circle_outline, color: AppColors.primary, size: 22),
-                                          onPressed: () => _decrementCartItem(index),
+                                        Text(item.productName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                        Text(
+                                          '${CurrencyFormatter.format(item.unitPrice)}/${item.unitSymbol} • GST ${item.taxRate.toStringAsFixed(0)}% • Left: ${CurrencyFormatter.formatQuantity(avail, item.unitSymbol)}',
+                                          style: TextStyle(color: cs.onSurfaceVariant, fontSize: 11),
                                         ),
-                                        Padding(
-                                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                                          child: Text('${item.quantity.toInt()}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                                        ),
-                                        IconButton(
-                                          constraints: const BoxConstraints(),
-                                          padding: EdgeInsets.zero,
-                                          icon: Icon(Icons.add_circle_outline, color: item.quantity < avail ? AppColors.primary : Colors.grey, size: 22),
-                                          onPressed: () => _incrementCartItem(index),
+                                        const SizedBox(height: 6),
+                                        Row(
+                                          children: [
+                                            IconButton(
+                                              constraints: const BoxConstraints(),
+                                              padding: EdgeInsets.zero,
+                                              icon: Icon(Icons.remove_circle_outline, color: cs.primary, size: 22),
+                                              onPressed: () => _decrementCartItem(index),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            InkWell(
+                                              onTap: () => _showCustomQuantityDialog(index),
+                                              borderRadius: BorderRadius.circular(8),
+                                              child: Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                                decoration: BoxDecoration(
+                                                  color: cs.primary.withValues(alpha: isDark ? 0.2 : 0.09),
+                                                  borderRadius: BorderRadius.circular(8),
+                                                  border: Border.all(color: cs.primary.withValues(alpha: 0.35)),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    Text(
+                                                      CurrencyFormatter.formatQuantity(item.quantity, item.unitSymbol),
+                                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: cs.primary),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    Icon(Icons.edit, size: 12, color: cs.primary),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            IconButton(
+                                              constraints: const BoxConstraints(),
+                                              padding: EdgeInsets.zero,
+                                              icon: Icon(
+                                                Icons.add_circle_outline,
+                                                color: item.quantity < avail ? cs.primary : Colors.grey,
+                                                size: 22,
+                                              ),
+                                              onPressed: () => _incrementCartItem(index),
+                                            ),
+                                          ],
                                         ),
                                       ],
                                     ),
-                                  ],
-                                ),
-                              ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  IconButton(
-                                    constraints: const BoxConstraints(),
-                                    padding: EdgeInsets.zero,
-                                    icon: const Icon(Icons.close, size: 18, color: Colors.grey),
-                                    onPressed: () => setState(() {
-                                      _cartItems.removeAt(index);
-                                      _pendingIdempotencyKey = null;
-                                    }),
                                   ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    CurrencyFormatter.format(item.lineTotal),
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.primary),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      IconButton(
+                                        constraints: const BoxConstraints(),
+                                        padding: EdgeInsets.zero,
+                                        icon: const Icon(Icons.close, size: 18, color: Colors.grey),
+                                        onPressed: () => setState(() {
+                                          _cartItems.removeAt(index);
+                                          _pendingIdempotencyKey = null;
+                                        }),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        CurrencyFormatter.format(item.lineTotal),
+                                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: cs.primary),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
+                              if (loosePresets.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    ...loosePresets.map((preset) {
+                                      final isActive = (item.quantity - preset.$1).abs() < 0.001;
+                                      final disabled = preset.$1 > avail + 0.0001;
+                                      return ChoiceChip(
+                                        visualDensity: VisualDensity.compact,
+                                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                        label: Text(preset.$2),
+                                        selected: isActive,
+                                        selectedColor: AppColors.primary,
+                                        labelStyle: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: isActive ? Colors.white : (disabled ? Colors.grey : cs.onSurface),
+                                        ),
+                                        onSelected: disabled ? null : (_) => _setCartItemQuantity(index, preset.$1),
+                                      );
+                                    }),
+                                    ActionChip(
+                                      visualDensity: VisualDensity.compact,
+                                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      label: const Text('Custom'),
+                                      labelStyle: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: cs.primary),
+                                      onPressed: () => _showCustomQuantityDialog(index),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -838,8 +1074,8 @@ class _BillingScreenState extends State<BillingScreen> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.white,
-              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 10, offset: const Offset(0, -3))],
+              color: cs.surface,
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.06), blurRadius: 10, offset: const Offset(0, -3))],
               borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
             ),
             child: Column(
@@ -870,16 +1106,90 @@ class _BillingScreenState extends State<BillingScreen> {
                     ],
                   ),
                 ),
+                if (_selectedPaymentMode == 'UPI') ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: (_shopProfile?.hasUpiConfigured ?? false)
+                          ? cs.primary.withValues(alpha: isDark ? 0.2 : 0.08)
+                          : AppColors.secondary.withValues(alpha: isDark ? 0.2 : 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.qr_code_2,
+                          size: 18,
+                          color: (_shopProfile?.hasUpiConfigured ?? false)
+                              ? AppColors.primary
+                              : AppColors.secondary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            (_shopProfile?.hasUpiConfigured ?? false)
+                                ? 'UPI Ready: ${_shopProfile?.upiId ?? "Uploaded Store QR"}'
+                                : 'UPI QR not configured — tap Setup to add UPI ID or QR photo',
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: () {
+                            if (_shopProfile?.hasUpiConfigured ?? false) {
+                              showUpiQrPaymentDialog(
+                                context: context,
+                                upiId: _shopProfile?.upiId,
+                                payeeName: _shopProfile?.effectivePayeeName ?? 'TrailFlow Store',
+                                uploadedQrUrl: _shopProfile?.upiQrImageUrl,
+                                preferredQrMode: _shopProfile?.preferredQrMode ?? 'Dynamic',
+                                amount: _finalTotal,
+                                note: 'POS Preview',
+                                onConfigureTap: () => context.go('/settings'),
+                              );
+                            } else {
+                              context.go('/settings');
+                            }
+                          },
+                          child: Text((_shopProfile?.hasUpiConfigured ?? false) ? 'Show QR' : 'Setup'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (_selectedPaymentMode == 'PARTIAL') ...[
                   const SizedBox(height: 8),
-                  TextField(
-                    controller: _partialPaidController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      labelText: 'Cash Paid Now (₹) — Rest goes to Udhar',
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _partialPaidController,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Paid Now (₹) — Rest goes to Udhar',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: const Text('Cash'),
+                        selected: _partialUpfrontMode == 'CASH',
+                        onSelected: (_) => setState(() => _partialUpfrontMode = 'CASH'),
+                      ),
+                      const SizedBox(width: 4),
+                      ChoiceChip(
+                        label: const Text('UPI'),
+                        selected: _partialUpfrontMode == 'UPI',
+                        onSelected: (_) => setState(() => _partialUpfrontMode = 'UPI'),
+                      ),
+                    ],
                   ),
                 ],
                 const SizedBox(height: 10),
@@ -897,7 +1207,9 @@ class _BillingScreenState extends State<BillingScreen> {
                         : Text(
                             _selectedPaymentMode == 'CREDIT'
                                 ? 'Add to Udhar (${CurrencyFormatter.format(_finalTotal)})'
-                                : 'Generate Bill (${CurrencyFormatter.format(_finalTotal)})',
+                                : _selectedPaymentMode == 'UPI'
+                                    ? 'Show UPI QR & Bill (${CurrencyFormatter.format(_finalTotal)})'
+                                    : 'Generate Bill (${CurrencyFormatter.format(_finalTotal)})',
                             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
                           ),
                   ),
@@ -912,18 +1224,19 @@ class _BillingScreenState extends State<BillingScreen> {
 
   Widget _modeChip(String mode, IconData icon, {String? displayLabel}) {
     final selected = _selectedPaymentMode == mode;
+    final cs = Theme.of(context).colorScheme;
     return ChoiceChip(
       label: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 15, color: selected ? Colors.white : Colors.black87),
+          Icon(icon, size: 15, color: selected ? Colors.white : cs.onSurface),
           const SizedBox(width: 4),
           Text(displayLabel ?? mode),
         ],
       ),
       selected: selected,
       selectedColor: mode == 'CREDIT' ? AppColors.secondary : AppColors.primary,
-      labelStyle: TextStyle(color: selected ? Colors.white : Colors.black87, fontWeight: FontWeight.bold, fontSize: 12),
+      labelStyle: TextStyle(color: selected ? Colors.white : cs.onSurface, fontWeight: FontWeight.bold, fontSize: 12),
       onSelected: (_) {
         setState(() => _selectedPaymentMode = mode);
         if ((mode == 'CREDIT' || mode == 'PARTIAL') && _selectedCustomer == null) {

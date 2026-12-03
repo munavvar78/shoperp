@@ -22,6 +22,21 @@ class ApiConstants {
 
   // Shop & Settings
   static const String shopProfile = '/shop/profile';
+  static const String shopUploadQr = '/shop/upload-qr';
+  static const String staff = '/staff';
+  static const String expenseCategories = '/expenses/categories';
+
+  /// Converts an API base URL (e.g. http://192.168.5.154:5242/api/v1) into its /api/health URL.
+  static String healthUrlFor(String apiBaseUrl) {
+    final trimmed = apiBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (trimmed.endsWith('/api/v1')) {
+      return '${trimmed.substring(0, trimmed.length - '/api/v1'.length)}/api/health';
+    }
+    if (trimmed.endsWith('/v1')) {
+      return '${trimmed.substring(0, trimmed.length - '/v1'.length)}/health';
+    }
+    return '$trimmed/api/health';
+  }
 
   // Catalog & Inventory Endpoints
   static const String products = '/products';

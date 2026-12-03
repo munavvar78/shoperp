@@ -457,7 +457,11 @@ public static class AuthEndpoints
 
         var unitPcs = new Unit { ShopId = defaultShop.Id, Name = "Piece", Symbol = "pcs", BaseType = BaseUnitType.Piece, ConversionFactor = 1, IsActive = true };
         var unitKg = new Unit { ShopId = defaultShop.Id, Name = "Kilogram", Symbol = "kg", BaseType = BaseUnitType.Kilogram, ConversionFactor = 1, IsActive = true };
+        var unitGram = new Unit { ShopId = defaultShop.Id, Name = "Gram", Symbol = "g", BaseType = BaseUnitType.Gram, ConversionFactor = 0.001m, IsActive = true };
         var unitLtr = new Unit { ShopId = defaultShop.Id, Name = "Liter", Symbol = "L", BaseType = BaseUnitType.Litre, ConversionFactor = 1, IsActive = true };
+        var unitMl = new Unit { ShopId = defaultShop.Id, Name = "Milliliter", Symbol = "ml", BaseType = BaseUnitType.Millilitre, ConversionFactor = 0.001m, IsActive = true };
+        var unitPkt = new Unit { ShopId = defaultShop.Id, Name = "Packet", Symbol = "pkt", BaseType = BaseUnitType.Packet, ConversionFactor = 1, IsActive = true };
+        var unitBox = new Unit { ShopId = defaultShop.Id, Name = "Box", Symbol = "box", BaseType = BaseUnitType.Box, ConversionFactor = 1, IsActive = true };
 
         var catGroceries = new Category { ShopId = defaultShop.Id, Name = "Groceries & Staples", IsActive = true };
         var catDairy = new Category { ShopId = defaultShop.Id, Name = "Dairy & Bakery", IsActive = true };
@@ -479,7 +483,7 @@ public static class AuthEndpoints
         context.Shops.Add(defaultShop);
         context.ShopUsers.Add(userShop);
         context.TaxRates.AddRange(tax0, tax5, tax12, tax18);
-        context.Units.AddRange(unitPcs, unitKg, unitLtr);
+        context.Units.AddRange(unitPcs, unitKg, unitGram, unitLtr, unitMl, unitPkt, unitBox);
         context.Categories.AddRange(catGroceries, catDairy, catSnacks, catPersonal);
         context.Products.AddRange(products);
         await context.SaveChangesAsync();

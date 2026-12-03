@@ -88,6 +88,58 @@ class CustomerLedgerEntry {
   }
 }
 
+class SettledInvoiceSummary {
+  final String id;
+  final String invoiceNumber;
+  final double appliedAmount;
+  final double remainingBillBalance;
+  final String paymentStatus;
+
+  SettledInvoiceSummary({
+    required this.id,
+    required this.invoiceNumber,
+    required this.appliedAmount,
+    required this.remainingBillBalance,
+    required this.paymentStatus,
+  });
+
+  factory SettledInvoiceSummary.fromJson(Map<String, dynamic> json) {
+    return SettledInvoiceSummary(
+      id: json['id']?.toString() ?? '',
+      invoiceNumber: json['invoiceNumber']?.toString() ?? '',
+      appliedAmount: (json['appliedAmount'] as num?)?.toDouble() ?? 0.0,
+      remainingBillBalance: (json['remainingBillBalance'] as num?)?.toDouble() ?? 0.0,
+      paymentStatus: json['paymentStatus']?.toString() ?? 'Paid',
+    );
+  }
+}
+
+class UdharSettlementResult {
+  final bool isSuccess;
+  final double paymentReceived;
+  final double previousBalance;
+  final double remainingBalance;
+  final String? paymentMode;
+  final String? referenceNumber;
+  final List<SettledInvoiceSummary> settledInvoices;
+  final String? receiptText;
+  final String? whatsAppUrl;
+  final String? error;
+
+  UdharSettlementResult({
+    required this.isSuccess,
+    this.paymentReceived = 0.0,
+    this.previousBalance = 0.0,
+    this.remainingBalance = 0.0,
+    this.paymentMode,
+    this.referenceNumber,
+    this.settledInvoices = const [],
+    this.receiptText,
+    this.whatsAppUrl,
+    this.error,
+  });
+}
+
 class CustomerRepository {
   final ApiClient _apiClient;
 
@@ -185,12 +237,13 @@ class CustomerRepository {
     }
   }
 
-  Future<({bool isSuccess, double remainingBalance, String? error})> recordPayment({
+  Future<UdharSettlementResult> recordPayment({
     required String customerId,
     required double amount,
     required int paymentMode, // 1=Cash, 2=UPI, 3=Card
     String? referenceNumber,
     String? notes,
+    String? saleId,
   }) async {
     try {
       final response = await _apiClient.dio.post(
@@ -200,17 +253,31 @@ class CustomerRepository {
           'paymentMode': paymentMode,
           'referenceNumber': referenceNumber?.trim(),
           'notes': notes?.trim(),
+          if (saleId != null && saleId.isNotEmpty) 'saleId': saleId,
         },
       );
       if (response.statusCode == 200) {
-        final rem = (response.data['remainingBalance'] as num?)?.toDouble() ?? 0.0;
-        return (isSuccess: true, remainingBalance: rem, error: null);
+        final data = response.data as Map<String, dynamic>;
+        final rawInvoices = (data['settledInvoices'] as List<dynamic>?) ?? [];
+        return UdharSettlementResult(
+          isSuccess: true,
+          paymentReceived: (data['paymentReceived'] as num?)?.toDouble() ?? amount,
+          previousBalance: (data['previousBalance'] as num?)?.toDouble() ?? 0.0,
+          remainingBalance: (data['remainingBalance'] as num?)?.toDouble() ?? 0.0,
+          paymentMode: data['paymentMode']?.toString(),
+          referenceNumber: data['referenceNumber']?.toString(),
+          settledInvoices: rawInvoices
+              .map((e) => SettledInvoiceSummary.fromJson(e as Map<String, dynamic>))
+              .toList(),
+          receiptText: data['receiptText']?.toString(),
+          whatsAppUrl: data['whatsAppUrl']?.toString(),
+        );
       }
-      return (isSuccess: false, remainingBalance: 0.0, error: 'Failed to record payment');
+      return UdharSettlementResult(isSuccess: false, error: 'Failed to settle Udhar payment');
     } on DioException catch (e) {
-      return (isSuccess: false, remainingBalance: 0.0, error: _extractError(e, 'Failed to record payment'));
+      return UdharSettlementResult(isSuccess: false, error: _extractError(e, 'Failed to settle Udhar payment'));
     } catch (e) {
-      return (isSuccess: false, remainingBalance: 0.0, error: e.toString());
+      return UdharSettlementResult(isSuccess: false, error: e.toString());
     }
   }
 

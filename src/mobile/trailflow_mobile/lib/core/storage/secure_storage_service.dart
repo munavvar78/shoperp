@@ -15,6 +15,9 @@ class SecureStorageService {
   static const String _keyUserRole = 'user_role';
   static const String _keyDeviceId = 'device_id';
   static const String _keyCustomBaseUrl = 'custom_base_url';
+  static const String _keyAppLocale = 'app_locale_code';
+  static const String _keyThemeMode = 'app_theme_mode';
+  static const String _keyReceiptWidth = 'receipt_paper_width';
 
   Future<void> saveTokens({
     required String accessToken,
@@ -59,6 +62,30 @@ class SecureStorageService {
   }
 
   Future<void> setBaseUrl(String url) => _storage.write(key: _keyCustomBaseUrl, value: url);
+
+  Future<String> getLocaleCode() async {
+    final code = await _storage.read(key: _keyAppLocale);
+    if (code == 'hi' || code == 'gu' || code == 'en') return code!;
+    return 'en';
+  }
+
+  Future<void> setLocaleCode(String code) => _storage.write(key: _keyAppLocale, value: code);
+
+  Future<String> getThemeMode() async {
+    final mode = await _storage.read(key: _keyThemeMode);
+    if (mode == 'dark' || mode == 'system' || mode == 'light') return mode!;
+    return 'light';
+  }
+
+  Future<void> setThemeMode(String mode) => _storage.write(key: _keyThemeMode, value: mode);
+
+  Future<String> getReceiptPaperWidth() async {
+    final width = await _storage.read(key: _keyReceiptWidth);
+    return width == '80mm' ? '80mm' : '58mm';
+  }
+
+  Future<void> setReceiptPaperWidth(String width) =>
+      _storage.write(key: _keyReceiptWidth, value: width == '80mm' ? '80mm' : '58mm');
 
   /// Clears authenticated user session while preserving device ID and custom server URL.
   Future<void> clearSession() async {

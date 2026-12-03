@@ -3,6 +3,37 @@ import 'package:dio/dio.dart';
 import '../../../core/constants/api_constants.dart';
 import '../../../core/network/api_client.dart';
 
+class UnitModel {
+  final String id;
+  final String name;
+  final String symbol;
+  final String baseType;
+  final double conversionFactor;
+
+  UnitModel({
+    required this.id,
+    required this.name,
+    required this.symbol,
+    required this.baseType,
+    this.conversionFactor = 1.0,
+  });
+
+  bool get isLooseUnit {
+    final s = symbol.trim().toLowerCase();
+    return s == 'kg' || s == 'l';
+  }
+
+  factory UnitModel.fromJson(Map<String, dynamic> json) {
+    return UnitModel(
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      symbol: json['symbol']?.toString() ?? 'pcs',
+      baseType: json['baseType']?.toString() ?? 'Piece',
+      conversionFactor: (json['conversionFactor'] as num?)?.toDouble() ?? 1.0,
+    );
+  }
+}
+
 class ProductImageSuggestionModel {
   final String title;
   final String source;
@@ -40,6 +71,7 @@ class ProductModel {
   final double minStockAlertLevel;
   final bool isLowStock;
   final String? categoryName;
+  final String? unitId;
   final String unitSymbol;
   final double taxRatePercentage;
   final String? imageUrl;
@@ -58,12 +90,18 @@ class ProductModel {
     required this.minStockAlertLevel,
     required this.isLowStock,
     this.categoryName,
+    this.unitId,
     this.unitSymbol = 'pcs',
     this.taxRatePercentage = 0.0,
     this.imageUrl,
   });
 
   bool get isOutOfStock => currentStock <= 0;
+
+  bool get isLooseUnit {
+    final s = unitSymbol.trim().toLowerCase();
+    return s == 'kg' || s == 'l';
+  }
 
   factory ProductModel.fromJson(Map<String, dynamic> json) {
     final stock = (json['currentStock'] as num?)?.toDouble() ?? 0.0;
@@ -84,6 +122,7 @@ class ProductModel {
       minStockAlertLevel: minAlert,
       isLowStock: isLow,
       categoryName: json['categoryName']?.toString() ?? json['category']?['name']?.toString(),
+      unitId: json['unitId']?.toString() ?? json['unit']?['id']?.toString(),
       unitSymbol: json['unitSymbol']?.toString() ?? json['unit']?['symbol']?.toString() ?? 'pcs',
       taxRatePercentage: (json['taxRatePercentage'] as num?)?.toDouble() ?? (json['taxRate']?['ratePercentage'] as num?)?.toDouble() ?? 0.0,
       imageUrl: json['imageUrl']?.toString(),
@@ -96,6 +135,18 @@ class ProductRepository {
 
   ProductRepository({ApiClient? apiClient})
       : _apiClient = apiClient ?? ApiClient.instance;
+
+  Future<List<UnitModel>> getUnits() async {
+    try {
+      final response = await _apiClient.dio.get(ApiConstants.units);
+      final raw = (response.data as List<dynamic>?) ?? [];
+      return raw
+          .map((item) => UnitModel.fromJson(item as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
 
   Future<List<ProductModel>> getProducts({String? search, bool? isLowStock}) async {
     try {
@@ -131,6 +182,7 @@ class ProductRepository {
     required double purchasePrice,
     required double initialStock,
     required double minStockAlertLevel,
+    String? unitId,
     String? brand,
     String? hsnCode,
     String? imageUrl,
@@ -148,6 +200,7 @@ class ProductRepository {
           'sku': barcode.trim(),
           'brand': brand?.trim() ?? 'General',
           'hsnCode': hsnCode?.trim() ?? '1905',
+          if (unitId != null && unitId.trim().isNotEmpty) 'unitId': unitId.trim(),
           'sellingPrice': sellingPrice,
           'purchasePrice': purchasePrice,
           'mrp': sellingPrice,
@@ -174,6 +227,7 @@ class ProductRepository {
     required double purchasePrice,
     required double initialStock,
     required double minStockAlertLevel,
+    String? unitId,
     String? brand,
     String? hsnCode,
     String? imageUrl,
@@ -185,6 +239,7 @@ class ProductRepository {
       purchasePrice: purchasePrice,
       initialStock: initialStock,
       minStockAlertLevel: minStockAlertLevel,
+      unitId: unitId,
       brand: brand,
       hsnCode: hsnCode,
       imageUrl: imageUrl,
@@ -199,6 +254,7 @@ class ProductRepository {
     required double sellingPrice,
     required double purchasePrice,
     required double minStockAlertLevel,
+    String? unitId,
     String? brand,
     String? hsnCode,
     String? imageUrl,
@@ -212,6 +268,7 @@ class ProductRepository {
           'sku': barcode.trim(),
           'brand': brand?.trim(),
           'hsnCode': hsnCode?.trim(),
+          if (unitId != null && unitId.trim().isNotEmpty) 'unitId': unitId.trim(),
           'sellingPrice': sellingPrice,
           'purchasePrice': purchasePrice,
           'mrp': sellingPrice,

@@ -10,6 +10,7 @@ class CheckoutItem {
   final double unitPrice;
   final double discountAmount;
   final double taxRate;
+  final String unitSymbol;
 
   CheckoutItem({
     required this.productId,
@@ -18,7 +19,29 @@ class CheckoutItem {
     required this.unitPrice,
     this.discountAmount = 0.0,
     this.taxRate = 0.0,
+    this.unitSymbol = 'pcs',
   });
+
+  bool get isLooseUnit {
+    final s = unitSymbol.trim().toLowerCase();
+    return s == 'kg' || s == 'l';
+  }
+
+  CheckoutItem copyWith({
+    double? quantity,
+    double? unitPrice,
+    double? discountAmount,
+  }) {
+    return CheckoutItem(
+      productId: productId,
+      productName: productName,
+      quantity: quantity ?? this.quantity,
+      unitPrice: unitPrice ?? this.unitPrice,
+      discountAmount: discountAmount ?? this.discountAmount,
+      taxRate: taxRate,
+      unitSymbol: unitSymbol,
+    );
+  }
 
   double get gross => quantity * unitPrice;
   double get taxable => gross - discountAmount;
@@ -131,6 +154,7 @@ class SaleDetailItemModel {
 class SaleDetailModel {
   final String id;
   final String invoiceNumber;
+  final String? customerId;
   final String customerName;
   final String? customerPhone;
   final double subTotal;
@@ -143,6 +167,7 @@ class SaleDetailModel {
   final String status;
   final DateTime createdAtUtc;
   final String? receipt58mm;
+  final String? receipt80mm;
   final String? whatsAppShareText;
   final String? whatsAppUrl;
   final List<SaleDetailItemModel> items;
@@ -150,6 +175,7 @@ class SaleDetailModel {
   SaleDetailModel({
     required this.id,
     required this.invoiceNumber,
+    this.customerId,
     required this.customerName,
     this.customerPhone,
     required this.subTotal,
@@ -162,6 +188,7 @@ class SaleDetailModel {
     required this.status,
     required this.createdAtUtc,
     this.receipt58mm,
+    this.receipt80mm,
     this.whatsAppShareText,
     this.whatsAppUrl,
     required this.items,
@@ -176,6 +203,7 @@ class SaleDetailModel {
     return SaleDetailModel(
       id: json['id']?.toString() ?? '',
       invoiceNumber: json['invoiceNumber']?.toString() ?? '',
+      customerId: json['customerId']?.toString(),
       customerName: json['customerName']?.toString() ?? 'Walk-in Customer',
       customerPhone: json['customerPhone']?.toString(),
       subTotal: (json['subTotal'] as num?)?.toDouble() ?? 0.0,
@@ -188,6 +216,7 @@ class SaleDetailModel {
       status: json['status']?.toString() ?? 'Completed',
       createdAtUtc: DateTime.tryParse(json['createdAtUtc']?.toString() ?? '') ?? DateTime.now(),
       receipt58mm: json['receipt58mm']?.toString(),
+      receipt80mm: json['receipt80mm']?.toString(),
       whatsAppShareText: json['whatsAppShareText']?.toString(),
       whatsAppUrl: json['whatsAppUrl']?.toString(),
       items: rawItems.map((e) => SaleDetailItemModel.fromJson(e as Map<String, dynamic>)).toList(),
@@ -209,6 +238,7 @@ class BillingRepository {
     String? customerId,
     String? idempotencyKey,
     double billDiscount = 0.0,
+    String? referenceTransactionNumber,
     String? notes,
   }) async {
     try {
@@ -239,13 +269,17 @@ class BillingRepository {
           ? 0.0
           : (paidAmountOverride != null ? paidAmountOverride.clamp(0.0, totalAmount) : totalAmount);
 
+      final refText = (referenceTransactionNumber != null && referenceTransactionNumber.trim().isNotEmpty)
+          ? referenceTransactionNumber.trim()
+          : '$normalizedMode-PAY';
+
       final paymentsPayload = amountToPayNow <= 0
           ? <Map<String, dynamic>>[]
           : [
               {
                 'paymentMode': modeInt,
                 'amount': amountToPayNow,
-                'referenceTransactionNumber': '$normalizedMode-PAY',
+                'referenceTransactionNumber': refText,
               }
             ];
 

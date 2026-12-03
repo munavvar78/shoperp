@@ -39,8 +39,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
         title: const Text('Reports & P&L Analytics'),
         actions: [
@@ -80,13 +80,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
                               ],
                             ),
                             const SizedBox(height: 12),
-                            _buildRow('Gross Revenue / Sales', _pnl.netRevenue, Colors.black87),
-                            _buildRow('Cost of Goods Sold (COGS)', _pnl.cogs, Colors.grey),
+                            _buildRow('Gross Revenue / Sales', _pnl.netRevenue, cs.onSurface),
+                            _buildRow('Cost of Goods Sold (COGS)', _pnl.cogs, cs.onSurfaceVariant),
                             const Divider(),
                             _buildRow('Gross Profit', _pnl.grossProfit, AppColors.success, isBold: true),
-                            _buildRow('Operating Expenses', _pnl.operatingExpenses, AppColors.error),
+                            _buildRow('Operating Expenses', _pnl.operatingExpenses, cs.error),
                             const Divider(),
-                            _buildRow('Estimated Net Profit', _pnl.netProfit, AppColors.primary, isBold: true, isLarge: true),
+                            _buildRow('Estimated Net Profit', _pnl.netProfit, cs.primary, isBold: true, isLarge: true),
                           ],
                         ),
                       ),
@@ -102,10 +102,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           children: [
                             const Text('GST Outward Tax (GSTR-1 Ready)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                             const SizedBox(height: 12),
-                            _buildRow('Taxable Turnover', _gst.taxableTurnover, Colors.black87),
-                            _buildRow('CGST Output', _gst.totalCgst, Colors.grey),
-                            _buildRow('SGST Output', _gst.totalSgst, Colors.grey),
-                            _buildRow('IGST Output', _gst.totalIgst, Colors.grey),
+                            _buildRow('Taxable Turnover', _gst.taxableTurnover, cs.onSurface),
+                            _buildRow('CGST Output', _gst.totalCgst, cs.onSurfaceVariant),
+                            _buildRow('SGST Output', _gst.totalSgst, cs.onSurfaceVariant),
+                            _buildRow('IGST Output', _gst.totalIgst, cs.onSurfaceVariant),
                             const Divider(),
                             _buildRow('Total GST Collected', _gst.totalGstCollected, AppColors.secondary, isBold: true),
                           ],
@@ -116,17 +116,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
                     // Compliance Info Card
                     Card(
-                      color: Colors.grey.shade50,
-                      child: const Padding(
-                        padding: EdgeInsets.all(14.0),
+                      color: cs.surfaceContainerHighest,
+                      child: Padding(
+                        padding: const EdgeInsets.all(14.0),
                         child: Row(
                           children: [
-                            Icon(Icons.verified, color: AppColors.success, size: 24),
-                            SizedBox(width: 10),
+                            const Icon(Icons.verified, color: AppColors.success, size: 24),
+                            const SizedBox(width: 10),
                             Expanded(
                               child: Text(
                                 'All records comply with Indian GST rules and are synchronized live with your ShopERP database.',
-                                style: TextStyle(fontSize: 12, color: Colors.black87),
+                                style: TextStyle(fontSize: 12, color: cs.onSurface),
                               ),
                             ),
                           ],

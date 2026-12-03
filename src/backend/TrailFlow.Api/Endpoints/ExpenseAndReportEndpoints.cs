@@ -343,7 +343,7 @@ public static class ExpenseAndReportEndpoints
 
             var paymentsQuery = context.SalePayments
                 .AsNoTracking()
-                .Where(p => p.Sale != null && p.Sale.Status != SaleStatus.Cancelled && p.Sale.CreatedAtUtc >= fromUtc && p.Sale.CreatedAtUtc <= toUtc);
+                .Where(p => p.Sale != null && p.Sale.Status != SaleStatus.Cancelled && p.CreatedAtUtc >= fromUtc && p.CreatedAtUtc <= toUtc);
 
             decimal totalSales = await salesQuery.SumAsync(s => (decimal?)s.TotalAmount) ?? 0m;
             int billCount = await salesQuery.CountAsync();
